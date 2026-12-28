@@ -1,0 +1,91 @@
+{
+ "town_hall": 13,
+ "ratio": 0.75,
+ "measured_half_w": 17.83,
+ "measured_half_h": 13.38,
+ "images": 125,
+ "boxes": 4988,
+ "overlaps_after_snap": 0,
+ "classes": {
+  "air_defense": {
+   "e": 0.094,
+   "k": 2.622,
+   "width": 3.354
+  },
+  "air_sweeper": {
+   "e": -0.014,
+   "k": 2.748,
+   "width": 3.15
+  },
+  "archer_queen_altar": {
+   "e": 0.027,
+   "k": 2.94,
+   "width": 4.08
+  },
+  "barbarian_king_altar": {
+   "e": 0.059,
+   "k": 2.84,
+   "width": 3.815
+  },
+  "bomb_tower": {
+   "e": 0.016,
+   "k": 2.495,
+   "width": 2.722
+  },
+  "cannon": {
+   "e": -0.007,
+   "k": 3.289,
+   "width": 4.387
+  },
+  "clan_castle": {
+   "e": 0.014,
+   "k": 3.443,
+   "width": 4.88
+  },
+  "eagle_artillery": {
+   "e": -0.098,
+   "k": 3.436,
+   "width": 4.682
+  },
+  "grand_warden_altar": {
+   "e": 0.016,
+   "k": 2.681,
+   "width": 3.534
+  },
+  "inferno_tower": {
+   "e": -0.078,
+   "k": 2.463,
+   "width": 2.713
+  },
+  "mortar": {
+   "e": 0.101,
+   "k": 2.889,
+   "width": 3.743
+  },
+  "royal_champion_altar": {
+   "e": 0.002,
+   "k": 2.57,
+   "width": 3.206
+  },
+  "scattershot": {
+   "e": -0.005,
+   "k": 3.095,
+   "width": 4.412
+  },
+  "town_hall": {
+   "e": 0.029,
+   "k": 3.961,
+   "width": 5.525
+  },
+  "wizard_tower": {
+   "e": -0.088,
+   "k": 2.885,
+   "width": 3.238
+  },
+  "x_bow": {
+   "e": -0.048,
+   "k": 3.175,
+   "width": 4.332
+  }
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "_来源": "https://huggingface.co/datasets/keremberke/clash-of-clans-object-detection",
+ "map": {
+  "ad": "air_defense",
+  "airsweeper": "air_sweeper",
+  "bombtower": "bomb_tower",
+  "canon": "cannon",
+  "clancastle": "clan_castle",
+  "eagle": "eagle_artillery",
+  "inferno": "inferno_tower",
+  "kingpad": "barbarian_king_altar",
+  "mortar": "mortar",
+  "queenpad": "archer_queen_altar",
+  "rcpad": "royal_champion_altar",
+  "scattershot": "scattershot",
+  "th13": "town_hall",
+  "wardenpad": "grand_warden_altar",
+  "wizztower": "wizard_tower",
+  "xbow": "x_bow"
+ }
+}

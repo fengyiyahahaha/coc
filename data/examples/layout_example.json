@@ -1,0 +1,204 @@
+{
+ "version": 1,
+ "grid_size": 44,
+ "town_hall_level": 13,
+ "buildings": [
+  {
+   "type": "town_hall",
+   "tx": 20,
+   "ty": 20,
+   "level": 13,
+   "confidence": null
+  },
+  {
+   "type": "clan_castle",
+   "tx": 16,
+   "ty": 20,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "cannon",
+   "tx": 25,
+   "ty": 20,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "cannon",
+   "tx": 20,
+   "ty": 16,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "archer_tower",
+   "tx": 20,
+   "ty": 25,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "archer_tower",
+   "tx": 25,
+   "ty": 25,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "mortar",
+   "tx": 16,
+   "ty": 16,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "air_defense",
+   "tx": 25,
+   "ty": 16,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "wizard_tower",
+   "tx": 16,
+   "ty": 25,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "air_sweeper",
+   "tx": 29,
+   "ty": 21,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "x_bow",
+   "tx": 12,
+   "ty": 20,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "inferno_tower",
+   "tx": 24,
+   "ty": 13,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "eagle_artillery",
+   "tx": 20,
+   "ty": 11,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "hidden_tesla",
+   "tx": 14,
+   "ty": 17,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "gold_storage",
+   "tx": 20,
+   "ty": 29,
+   "level": null,
+   "confidence": null
+  },
+  {
+   "type": "elixir_storage",
+   "tx": 29,
+   "ty": 25,
+   "level": null,
+   "confidence": null
+  }
+ ],
+ "walls": [
+  [
+   19,
+   19
+  ],
+  [
+   20,
+   19
+  ],
+  [
+   21,
+   19
+  ],
+  [
+   22,
+   19
+  ],
+  [
+   23,
+   19
+  ],
+  [
+   24,
+   19
+  ],
+  [
+   19,
+   24
+  ],
+  [
+   20,
+   24
+  ],
+  [
+   21,
+   24
+  ],
+  [
+   22,
+   24
+  ],
+  [
+   23,
+   24
+  ],
+  [
+   24,
+   24
+  ],
+  [
+   19,
+   20
+  ],
+  [
+   19,
+   21
+  ],
+  [
+   19,
+   22
+  ],
+  [
+   19,
+   23
+  ],
+  [
+   24,
+   20
+  ],
+  [
+   24,
+   21
+  ],
+  [
+   24,
+   22
+  ],
+  [
+   24,
+   23
+  ]
+ ],
+ "meta": {
+  "source": "manual"
+ }
+}

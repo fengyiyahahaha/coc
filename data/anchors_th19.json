@@ -1,0 +1,353 @@
+{
+ "town_hall": 19,
+ "ratio": 0.75,
+ "images": 6,
+ "boxes": 598,
+ "manual_boxes_on_right_tile": 506,
+ "classes": {
+  "air_defense": {
+   "e": -0.177,
+   "k": 2.083,
+   "width": 3.372,
+   "top": -4.349,
+   "boxes": 30,
+   "bottom_spread": 0.32
+  },
+  "air_sweeper": {
+   "e": -0.01,
+   "k": 1.188,
+   "width": 2.754,
+   "top": -3.128,
+   "boxes": 11,
+   "bottom_spread": 0.25
+  },
+  "army_camp": {
+   "e": 0.075,
+   "k": 2.002,
+   "width": 3.995,
+   "top": -2.457,
+   "boxes": 24,
+   "bottom_spread": 0.06
+  },
+  "barracks": {
+   "e": -0.031,
+   "k": 2.225,
+   "width": 4.288,
+   "top": -4.319,
+   "boxes": 6,
+   "bottom_spread": 0.18
+  },
+  "blacksmith": {
+   "e": -0.504,
+   "k": 1.875,
+   "width": 3.787,
+   "top": -4.206,
+   "boxes": 6,
+   "bottom_spread": 0.18
+  },
+  "bob_hut": {
+   "e": 0.097,
+   "k": 1.194,
+   "width": 2.765,
+   "top": -3.442,
+   "boxes": 6,
+   "bottom_spread": 0.44
+  },
+  "bomb_tower": {
+   "e": 0.015,
+   "k": 1.296,
+   "width": 3.203,
+   "top": -4.581,
+   "boxes": 12,
+   "bottom_spread": 0.77
+  },
+  "builder_hut": {
+   "e": 0.145,
+   "k": 1.336,
+   "width": 2.63,
+   "top": -3.249,
+   "boxes": 30,
+   "bottom_spread": 0.31
+  },
+  "clan_castle": {
+   "e": -0.065,
+   "k": 2.249,
+   "width": 4.822,
+   "top": -5.295,
+   "boxes": 6,
+   "bottom_spread": 0.56
+  },
+  "crafted_defense": {
+   "e": 0.108,
+   "k": 1.29,
+   "width": 3.256,
+   "top": -4.687,
+   "boxes": 6,
+   "bottom_spread": 0.64
+  },
+  "dark_barracks": {
+   "e": -0.078,
+   "k": 1.993,
+   "width": 4.369,
+   "top": -4.589,
+   "boxes": 6,
+   "bottom_spread": 0.31
+  },
+  "dark_elixir_drill": {
+   "e": 0.067,
+   "k": 1.571,
+   "width": 3.035,
+   "top": -3.408,
+   "boxes": 18,
+   "bottom_spread": 0.17
+  },
+  "dark_elixir_storage": {
+   "e": 0.02,
+   "k": 2.143,
+   "width": 4.391,
+   "top": -4.416,
+   "boxes": 6,
+   "bottom_spread": 0.16
+  },
+  "dark_spell_factory": {
+   "e": -0.04,
+   "k": 1.908,
+   "width": 3.447,
+   "top": -3.237,
+   "boxes": 6,
+   "bottom_spread": 0.04
+  },
+  "elixir_collector": {
+   "e": 0.058,
+   "k": 1.614,
+   "width": 3.567,
+   "top": -4.96,
+   "boxes": 42,
+   "bottom_spread": 0.1
+  },
+  "elixir_storage": {
+   "e": -0.009,
+   "k": 2.262,
+   "width": 4.383,
+   "top": -4.438,
+   "boxes": 23,
+   "bottom_spread": 0.39
+  },
+  "firecracker_tower": {
+   "e": 0.051,
+   "k": 1.575,
+   "width": 3.428,
+   "top": -5.54,
+   "boxes": 12,
+   "bottom_spread": 0.7
+  },
+  "firespitter": {
+   "e": 0.075,
+   "k": 1.44,
+   "width": 3.772,
+   "top": -4.182,
+   "boxes": 12,
+   "bottom_spread": 0.36
+  },
+  "gold_mine": {
+   "e": 0.103,
+   "k": 2.12,
+   "width": 3.762,
+   "top": -3.488,
+   "boxes": 42,
+   "bottom_spread": 0.32
+  },
+  "gold_storage": {
+   "e": 0.068,
+   "k": 1.884,
+   "width": 3.883,
+   "top": -3.912,
+   "boxes": 24,
+   "bottom_spread": 0.33
+  },
+  "guardian_shrine": {
+   "e": 0.095,
+   "k": 2.145,
+   "width": 4.738,
+   "top": -4.943,
+   "boxes": 6,
+   "bottom_spread": 0.15
+  },
+  "helper_hut": {
+   "e": 0.086,
+   "k": 1.307,
+   "width": 3.372,
+   "top": -3.87,
+   "boxes": 6,
+   "bottom_spread": 0.11
+  },
+  "hero_banner": {
+   "e": -0.007,
+   "k": 1.178,
+   "width": 2.515,
+   "top": -3.307,
+   "boxes": 19,
+   "bottom_spread": 0.25
+  },
+  "hero_hall": {
+   "e": 0.225,
+   "k": 2.396,
+   "width": 5.995,
+   "top": -6.276,
+   "boxes": 6,
+   "bottom_spread": 0.06
+  },
+  "hidden_tesla": {
+   "e": 0.121,
+   "k": 0.953,
+   "width": 2.323,
+   "top": -4.612,
+   "boxes": 29,
+   "bottom_spread": 0.34
+  },
+  "inferno_tower": {
+   "e": -0.058,
+   "k": 1.023,
+   "width": 2.476,
+   "top": -4.967,
+   "boxes": 18,
+   "bottom_spread": 0.84
+  },
+  "laboratory": {
+   "e": -0.0,
+   "k": 2.405,
+   "width": 4.08,
+   "top": -3.313,
+   "boxes": 6,
+   "bottom_spread": 0.12
+  },
+  "monolith": {
+   "e": 0.113,
+   "k": 2.393,
+   "width": 4.17,
+   "top": -6.36,
+   "boxes": 6,
+   "bottom_spread": 0.11
+  },
+  "mortar": {
+   "e": 0.027,
+   "k": 1.909,
+   "width": 3.984,
+   "top": -3.258,
+   "boxes": 24,
+   "bottom_spread": 0.47
+  },
+  "multi_archer_tower": {
+   "e": 0.078,
+   "k": 1.812,
+   "width": 4.281,
+   "top": -5.596,
+   "boxes": 18,
+   "bottom_spread": 0.39
+  },
+  "multi_gear_tower": {
+   "e": 0.124,
+   "k": 1.722,
+   "width": 4.425,
+   "top": -6.035,
+   "boxes": 6,
+   "bottom_spread": 0.21
+  },
+  "pet_house": {
+   "e": -0.102,
+   "k": 2.048,
+   "width": 4.334,
+   "top": -4.251,
+   "boxes": 6,
+   "bottom_spread": 0.19
+  },
+  "revenge_tower": {
+   "e": 0.089,
+   "k": 1.615,
+   "width": 3.43,
+   "top": -7.229,
+   "boxes": 6,
+   "bottom_spread": 0.19
+  },
+  "ricochet_cannon": {
+   "e": 0.079,
+   "k": 1.46,
+   "width": 3.688,
+   "top": -4.629,
+   "boxes": 18,
+   "bottom_spread": 0.79
+  },
+  "spell_factory": {
+   "e": 0.072,
+   "k": 2.409,
+   "width": 3.481,
+   "top": -2.914,
+   "boxes": 6,
+   "bottom_spread": 0.24
+  },
+  "spell_tower": {
+   "e": 0.075,
+   "k": 0.979,
+   "width": 2.889,
+   "top": -3.494,
+   "boxes": 12,
+   "bottom_spread": 0.51
+  },
+  "spiky_tower": {
+   "e": 0.091,
+   "k": 1.884,
+   "width": 4.057,
+   "top": -5.934,
+   "boxes": 12,
+   "bottom_spread": 0.23
+  },
+  "squad_barracks": {
+   "e": 0.234,
+   "k": 2.429,
+   "width": 4.557,
+   "top": -4.089,
+   "boxes": 6,
+   "bottom_spread": 0.41
+  },
+  "super_wizard_tower": {
+   "e": 0.076,
+   "k": 1.89,
+   "width": 3.715,
+   "top": -5.195,
+   "boxes": 12,
+   "bottom_spread": 0.24
+  },
+  "town_hall": {
+   "e": 0.29,
+   "k": 3.403,
+   "width": 6.244,
+   "top": -6.469,
+   "boxes": 6,
+   "bottom_spread": 0.18
+  },
+  "wizard_tower": {
+   "e": 0.082,
+   "k": 1.934,
+   "width": 3.398,
+   "top": -4.262,
+   "boxes": 12,
+   "bottom_spread": 0.27
+  },
+  "workshop": {
+   "e": -0.608,
+   "k": 2.437,
+   "width": 5.379,
+   "top": -6.411,
+   "boxes": 6,
+   "bottom_spread": 0.38
+  },
+  "x_bow": {
+   "e": 0.006,
+   "k": 1.985,
+   "width": 3.605,
+   "top": -3.483,
+   "boxes": 24,
+   "bottom_spread": 0.35
+  }
+ }
+}

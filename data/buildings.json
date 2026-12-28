@@ -1,0 +1,361 @@
+{
+ "buildings": [
+  {
+   "id": "town_hall",
+   "name_zh": "大本营",
+   "size": 4,
+   "category": "core",
+   "verified": true
+  },
+  {
+   "id": "clan_castle",
+   "name_zh": "部落城堡",
+   "size": 3,
+   "category": "core",
+   "verified": true
+  },
+  {
+   "id": "cannon",
+   "name_zh": "加农炮",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "archer_tower",
+   "name_zh": "箭塔",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "mortar",
+   "name_zh": "迫击炮",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "air_defense",
+   "name_zh": "防空火箭",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "wizard_tower",
+   "name_zh": "法师塔",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "air_sweeper",
+   "name_zh": "空气炮",
+   "size": 2,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "hidden_tesla",
+   "name_zh": "特斯拉电磁塔",
+   "size": 2,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "bomb_tower",
+   "name_zh": "炸弹塔",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "x_bow",
+   "name_zh": "X连弩",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "inferno_tower",
+   "name_zh": "地狱之塔",
+   "size": 2,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "eagle_artillery",
+   "name_zh": "天鹰火炮",
+   "size": 4,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "scattershot",
+   "name_zh": "投石炮",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "barbarian_king_altar",
+   "name_zh": "野蛮人之王祭坛",
+   "size": 3,
+   "category": "hero",
+   "verified": true
+  },
+  {
+   "id": "archer_queen_altar",
+   "name_zh": "弓箭女皇祭坛",
+   "size": 3,
+   "category": "hero",
+   "verified": true
+  },
+  {
+   "id": "grand_warden_altar",
+   "name_zh": "大守护者祭坛",
+   "size": 3,
+   "category": "hero",
+   "verified": true
+  },
+  {
+   "id": "royal_champion_altar",
+   "name_zh": "飞盾战神祭坛",
+   "size": 3,
+   "category": "hero",
+   "verified": true
+  },
+  {
+   "id": "gold_mine",
+   "name_zh": "金矿",
+   "size": 3,
+   "category": "resource",
+   "verified": true
+  },
+  {
+   "id": "elixir_collector",
+   "name_zh": "圣水收集器",
+   "size": 3,
+   "category": "resource",
+   "verified": true
+  },
+  {
+   "id": "dark_elixir_drill",
+   "name_zh": "暗黑重油钻井",
+   "size": 3,
+   "category": "resource",
+   "verified": true
+  },
+  {
+   "id": "gold_storage",
+   "name_zh": "储金罐",
+   "size": 3,
+   "category": "resource",
+   "verified": true
+  },
+  {
+   "id": "elixir_storage",
+   "name_zh": "圣水瓶",
+   "size": 3,
+   "category": "resource",
+   "verified": true
+  },
+  {
+   "id": "dark_elixir_storage",
+   "name_zh": "暗黑重油罐",
+   "size": 3,
+   "category": "resource",
+   "verified": true
+  },
+  {
+   "id": "army_camp",
+   "name_zh": "兵营",
+   "size": 4,
+   "category": "army",
+   "verified": true
+  },
+  {
+   "id": "barracks",
+   "name_zh": "训练营",
+   "size": 3,
+   "category": "army",
+   "verified": true
+  },
+  {
+   "id": "dark_barracks",
+   "name_zh": "暗黑训练营",
+   "size": 3,
+   "category": "army",
+   "verified": true
+  },
+  {
+   "id": "laboratory",
+   "name_zh": "实验室",
+   "size": 3,
+   "category": "army",
+   "verified": true
+  },
+  {
+   "id": "spell_factory",
+   "name_zh": "法术工厂",
+   "size": 3,
+   "category": "army",
+   "verified": true
+  },
+  {
+   "id": "dark_spell_factory",
+   "name_zh": "暗黑法术工厂",
+   "size": 3,
+   "category": "army",
+   "verified": true
+  },
+  {
+   "id": "workshop",
+   "name_zh": "攻城机器工坊",
+   "size": 4,
+   "category": "army",
+   "verified": true
+  },
+  {
+   "id": "builder_hut",
+   "name_zh": "建筑工人小屋",
+   "size": 2,
+   "category": "other",
+   "verified": true
+  },
+  {
+   "id": "spell_tower",
+   "name_zh": "法术塔",
+   "size": 2,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "monolith",
+   "name_zh": "擎天巨柱",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "multi_archer_tower",
+   "name_zh": "多人箭塔",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "ricochet_cannon",
+   "name_zh": "跳弹加农炮",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "multi_gear_tower",
+   "name_zh": "复合机械塔",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "firespitter",
+   "name_zh": "火焰喷射器",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "revenge_tower",
+   "name_zh": "反击之塔",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "super_wizard_tower",
+   "name_zh": "超级法师塔",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "spiky_tower",
+   "name_zh": "尖刺塔",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "firecracker_tower",
+   "name_zh": "烟花炮手塔",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "crafted_defense",
+   "name_zh": "精制防御",
+   "size": 3,
+   "category": "defense",
+   "verified": true
+  },
+  {
+   "id": "hero_hall",
+   "name_zh": "英雄大厅",
+   "size": 4,
+   "category": "hero",
+   "verified": true
+  },
+  {
+   "id": "hero_banner",
+   "name_zh": "英雄旗帜",
+   "size": 2,
+   "category": "hero",
+   "verified": true
+  },
+  {
+   "id": "bob_hut",
+   "name_zh": "小博木屋",
+   "size": 2,
+   "category": "other",
+   "verified": true
+  },
+  {
+   "id": "pet_house",
+   "name_zh": "宠物小屋",
+   "size": 3,
+   "category": "army",
+   "verified": true
+  },
+  {
+   "id": "blacksmith",
+   "name_zh": "铁匠铺",
+   "size": 3,
+   "category": "army",
+   "verified": true
+  },
+  {
+   "id": "squad_barracks",
+   "name_zh": "小队训练营",
+   "size": 3,
+   "category": "army",
+   "verified": true
+  },
+  {
+   "id": "helper_hut",
+   "name_zh": "助手小屋",
+   "size": 3,
+   "category": "other",
+   "verified": true
+  },
+  {
+   "id": "guardian_shrine",
+   "name_zh": "守护者神殿",
+   "size": 3,
+   "category": "other",
+   "verified": true
+  }
+ ]
+}

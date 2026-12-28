@@ -1,0 +1,13 @@
+id,range_min,range_max,targets_ground,targets_air,source_url,verified
+cannon,0,9,1,0,https://goblinsfarm.com/wiki/buildings/cannon.html,1
+archer_tower,0,10,1,1,https://goblinsfarm.com/wiki/buildings/archer-tower.html,1
+mortar,4,11,1,0,https://coc.guide/defense/mortar,1
+air_defense,0,10,0,1,https://goblinsfarm.com/wiki/buildings/air-defense.html,1
+wizard_tower,0,7,1,1,https://goblinsfarm.com/wiki/buildings/wizard-tower.html,1
+air_sweeper,1,15,0,1,https://coc.guide/defense/air-blaster,1
+hidden_tesla,0,7,1,1,https://clash-of-clans.1337wiki.com/hidden-tesla-home-village/,1
+bomb_tower,0,6,1,0,https://goblinsfarm.com/wiki/buildings/bomb-tower.html,1
+x_bow,0,11.5,1,1,https://clash-of-clans.1337wiki.com/x-bow-home-village/,1
+inferno_tower,0,10,1,1,https://clash-of-clans.1337wiki.com/inferno-tower-home-village/,1
+eagle_artillery,7,50,1,1,https://coc.guide/defense/ancient-artillery,1
+scattershot,3,10,1,1,https://coc.guide/defense/scattershot,1
