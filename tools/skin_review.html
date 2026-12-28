@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>阵眼 · 手机截图与皮肤复核</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f5f2;color:#142f34;font:15px/1.65 "Microsoft YaHei",system-ui,sans-serif}
+main{max-width:1350px;margin:auto;padding:28px 4%}header,nav,.caption{display:flex;align-items:center;flex-wrap:wrap;gap:9px 18px}
+header,.caption{justify-content:space-between}h1,h2,p{margin:0}h1{font-size:27px;font-weight:650}
+h2{font-size:20px}small,.sub{font-size:14px;color:#53686a}a,.brand{color:#006b60;text-underline-offset:4px}
+.brand{letter-spacing:.12em;font-weight:bold;font-size:13px}.caption{padding:14px 0}
+.box{background:white;border:1px solid #d8dfda;border-radius:15px;overflow:hidden}
+section{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,26%);align-items:center}
+aside{padding:20px}figure{margin:0;background:#ecf0ec;position:relative}img{display:block;width:100%}
+#mark{position:absolute;translate:-50% -50%;border:3px solid #7cffdd;border-radius:50%;aspect-ratio:1;box-shadow:0 0 0 2px #152222}
+#mark.warn{border-color:#ffce63}
+#zoom{position:relative;aspect-ratio:1.6;overflow:hidden;border-radius:10px;max-width:340px;margin:12px 0;background:#e5ece6}
+#zoom img{position:absolute;max-width:none}#why{color:#875209;font-size:14px;margin-top:8px}
+button{font:inherit;color:inherit;background:white;text-align:left;border:1px solid #d4dfd8;border-radius:9px;cursor:pointer;padding:10px 13px}
+button:hover{border-color:#047166}button[aria-pressed=true]{border-color:#007669;background:#e1f4ef}
+button:focus-visible{outline:3px solid #4978a0}button b{font-weight:600}button small{display:block}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:8px}
+.badge{color:#945206;float:right;font-size:13px}#advice{margin-top:20px;padding:14px 18px}
+#notes{padding-left:21px;margin:6px 0;color:#43585b;font-size:14px}
+#screen{margin-bottom:14px;padding:10px 14px;border-left:3px solid #247064;background:#e7f0ea;font-size:14px}
+footer{margin-top:18px;padding-top:12px;border-top:1px solid #d4dfd8} [hidden]{display:none!important}
+@media(max-width:850px){section{grid-template-columns:1fr}main{padding:16px 3%}h1{font-size:23px}aside{padding:14px}}
+</style>
+<main>
+<header><div><div class="brand" id="edition">阵眼　/　手机截图适配 1.2</div><h1>建筑识别复核</h1></div>
+<nav><a href="2_占地叠加.jpg">占地叠加</a><a href="4_对比.jpg">全阵对比</a><a href="report.txt">详细记录</a></nav></header>
+<div class="caption"><strong id="counts"></strong><span id="align" class="sub"></span></div>
+<p id="screen" hidden></p>
+<section class="box">
+<figure><img src="screen.png" alt="输入的阵型截图"><div id="mark" hidden></div></figure>
+<aside aria-live="polite">
+<div id="skin" class="brand"></div><h2 id="title">未找到可靠的皮肤匹配</h2>
+<div id="zoom" hidden><img id="crop" src="screen.png" alt="所选建筑局部"></div>
+<p class="sub" id="where">保留原版建筑识别结果，可通过占地叠加图核对。</p><p id="why"></p>
+</aside>
+</section>
+<div id="selection">
+<div class="caption"><h2>皮肤匹配与待核建筑</h2><span class="sub">选择建筑查看局部。相似度仅用于比较外观。</span></div>
+<div id="list"></div>
+</div>
+<div id="advice" class="box"><b>识别提醒</b><ul id="notes"></ul></div>
+<footer class="sub">本机离线识别　·　起始格按原版网格计数　·　<a href="layout.json">查看布局数据</a></footer>
+</main>
+<script>
+const report=/*RESULT*/;
+const $=id=>document.getElementById(id);
+const points=report.points;
+if(report.original) $("edition").textContent="阵眼　/　原版 0.4 对照";
+$("counts").textContent=report.count+" 座建筑　·　"+report.walls+" 格墙　·　"+report.matches+" 处皮肤匹配";
+$("align").textContent=report.size.join(" × ")+"　·　"+(report.aligned?"已自动定位网格":"网格位置需人工确认");
+$("screen").textContent=report.screen.join(" ");
+$("screen").hidden=!report.screen.length;
+$("selection").hidden=!points.length;
+$("advice").hidden=!report.notes.length;
+for(const text of report.notes){
+  const li=document.createElement("li");li.textContent=text;$("notes").append(li);
+}
+function select(i){
+  const p=points[i], scale=report.scale;
+  for(const [j,b] of Array.from($("list").children).entries()) b.setAttribute("aria-pressed",i===j);
+  $("skin").textContent=p.skin;
+  $("title").textContent=p.kind+(p.rule==="excluded"?" · 未入图":p.check?" · 请核对":"");
+  $("zoom").hidden=$("mark").hidden=false;
+  $("mark").classList.toggle("warn",p.check);
+  Object.assign($("mark").style,{width:(70/scale)+"%",left:p.x*100+"%",top:p.y*100+"%"});
+  const crop=$("crop");
+  function update(){
+    const h=scale*1.6*crop.naturalHeight/crop.naturalWidth;
+    Object.assign(crop.style,{width:scale*100+"%",left:(50-p.x*scale*100)+"%",top:(50-p.y*h*100)+"%"});
+  }
+  crop.onload=update;if(crop.naturalWidth)update();
+  $("where").textContent="起始格 "+p.grid+(p.score===null?"":"　相似度 "+p.score.toFixed(3));
+  const why=p.prior!==p.kind?"原判"+p.prior+"。":"";
+  const reasons={
+    group:"同图多处瓶身相似，结合其他同系列建筑判断，请查看瓶口和底座。",
+    template:"依据建筑局部与皮肤素材的匹配结果。",
+    detail:"在同类建筑里比对了普通外观和国服皮肤，仅补充皮肤名称。",
+    pixel:"小图边缘存在像素取整误差，已微调取样位置复核，建筑格位保持不变。",
+    peer:"局部有遮挡或相似外观，另用了图中至少两座同类建筑作对照。建议核对底座和边缘。",
+    series:"同图有多处相同系列的匹配，建筑类别沿用原判。",
+    unsure:"建筑类别或位置需要对照原图确认，未指定皮肤。",
+    excluded:"可能是低分候选或受到遮挡，未计入建筑总数。请对照原图核实。"
+  };
+  $("why").textContent=why+reasons[p.rule];
+}
+points.forEach((p,i)=>{
+  const btn=document.createElement("button");
+  if(p.check){
+    const badge=document.createElement("span");badge.className="badge";badge.textContent=p.rule==="excluded"?"未入图":"复核";btn.append(badge);
+  }
+  const head=document.createElement("b");head.textContent=p.kind+" "+p.grid;
+  const detail=document.createElement("small");detail.textContent=p.skin;
+  btn.append(head,detail);btn.onclick=()=>select(i);$("list").append(btn);
+});
+if(points.length)select(0);
+</script>
+</html>

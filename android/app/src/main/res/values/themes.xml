@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.CocVision" parent="Theme.MaterialComponents.DayNight.DarkActionBar">
+        <item name="colorPrimary">#3E6B4F</item>
+        <item name="colorPrimaryVariant">#2C4D39</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#B5651D</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+    </style>
+</resources>
