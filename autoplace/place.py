@@ -2,12 +2,48 @@ import time, sys
 import numpy as np
 sys.path.insert(0, __import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..'))
 import view
+from coc_vision.schema import GRID_SIZE
 from pad import W2, H2, Unsafe, measure_menu, menu_reading, wrench
 
 HERE = __import__('os').path.dirname(__import__('os').path.abspath(__file__))
 class Miss(Exception): pass
 def off(n):
     return 1.6 if n % 2 == 0 else 1.12
+
+
+def stock_target(p, px, n, x, y):
+    """Validate the building footprint in tile space, then the finger in screen space."""
+    if n not in (1, 2) or not (0 <= x <= GRID_SIZE-n and 0 <= y <= GRID_SIZE-n):
+        return None
+    offset = n / 2 + off(n)
+    u, v = px(x + offset, y + offset)
+    if not (12 < u < 2 * W2 - 12 and 20 < v < 1508):
+        return None
+    if p.halved and p.side([(u, v, False)]) is None:
+        return None
+    return u, v
+
+
+def stock_visible(p, point, card):
+    """Check the real map transform, including the short Android settling motion."""
+    b = getattr(p, "b", None)
+    split = p.halved is True
+    if not split and getattr(b, "other", False) is not True:
+        return True
+    for shift in (0, 1, 3):
+        u, v = point[0] + shift, point[1]
+        x, y = b.point(u, v, (round(card), 1690))
+        if split:
+            expected = b.map_at(u, v)
+            if not (b.hand[0] < y < b.hand[1] and b.free(x, y, pad=4)):
+                return False
+        else:
+            expected = (u + b.over / 2) * b.k, v * b.k
+        if not (8 < x < b.w - 8 and abs(expected[0] - x) < 4 and abs(expected[1] - y) < 4):
+            return False
+    return True
+
+
 OUTSIDE = (2330, 1330)
 BLANK = (480, 1400)
 def deselect(p):

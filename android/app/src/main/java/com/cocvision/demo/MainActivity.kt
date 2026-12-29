@@ -3,6 +3,7 @@ package com.cocvision.demo
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,9 +12,12 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
 import android.view.View
+import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -59,6 +63,18 @@ class MainActivity : AppCompatActivity() {
     private var layoutPath = ""
     private var reviewDialog: ReviewDialog? = null
     private var lookSeconds = 0.0
+    private val logs by lazy { RunLogs(filesDir) }
+    private var recognitionLog: File? = null
+    private var pendingLog: String? = null
+    private var attachTray = false
+    private val saveLog = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val id = pendingLog
+        pendingLog = null
+        if (uri != null) {
+            val entry = logs.entries().firstOrNull { it.name == id }
+            if (entry == null) notifyLog("记录不存在，请重新选择") else exportLog(entry, attachTray, uri)
+        }
+    }
     private var shareRequest: Pair<Intent, Boolean>? = null
     private val authorize = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val request = shareRequest ?: return@registerForActivityResult
@@ -91,6 +107,9 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(binding.root)
         title = getString(R.string.app_name) + "  " + PlaceService.version
+        pendingLog = savedInstanceState?.getString("pendingLog")
+        attachTray = savedInstanceState?.getBoolean("attachTray") == true
+        binding.logButton.setOnClickListener { showLogs() }
 
         binding.pickButton.setOnClickListener { if (!expired()) pickImage.launch("image/*") }
         if (BuildConfig.EXPIRES > 0) binding.intro.text = getString(R.string.trial, lastDay()) + "\n\n" + binding.intro.text
@@ -138,12 +157,108 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) takeShared(intent)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("pendingLog", pendingLog)
+        outState.putBoolean("attachTray", attachTray)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun logInfo(): String {
+        val d = resources.displayMetrics
+        val (w, h) = if (Build.VERSION.SDK_INT >= 30) screen() else d.widthPixels to d.heightPixels
+        return "阵眼 " + PlaceService.version + " · Android API " + Build.VERSION.SDK_INT + " · $w×$h"
+    }
+
+    private fun notifyLog(message: String) {
+        Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun showLogs() {
+        if (busy || PlaceService.live?.working == true) return notifyLog("请等本次任务结束后再导出")
+        val list = logs.entries()
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.run_logs).setNegativeButton("关闭", null)
+        if (list.isEmpty()) {
+            dialog.setMessage("暂时没有记录。识别、检测或摆阵后会保留最近 8 次任务。")
+        } else {
+            dialog.setItems(list.map(logs::title).toTypedArray()) { _, index -> showLog(list[index]) }
+        }
+        dialog.show()
+    }
+
+    private fun showLog(dir: File) {
+        val previous = logs.oldReport(dir).takeIf { it.isNotEmpty() }?.let {
+            runCatching { JSONObject(it).optString("text") }.getOrNull()
+        }.orEmpty()
+        val summary = (logs.summary(dir) + if (previous.isBlank()) "" else "\n" + previous).take(650)
+        val strips = CheckBox(this).apply {
+            text = "附带最后一次仓库底栏局部图，便于核对图标与数量"
+            isChecked = false
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("导出这次记录")
+            .setMessage(summary + "\n\n仅导出所选任务的诊断信息，不含整屏和导入原图。文件由你自行发送。")
+            .setNegativeButton("返回") { _, _ -> showLogs() }
+        if (logs.hasStrips(dir)) dialog.setView(strips)
+        val choose = android.content.DialogInterface.OnClickListener { _, _ ->
+            pendingLog = dir.name
+            attachTray = strips.isChecked
+            try {
+                saveLog.launch(logs.name(dir))
+            } catch (_: android.content.ActivityNotFoundException) {
+                pendingLog = null
+                notifyLog("系统文件选择器不可用，请尝试导出到下载目录")
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            dialog.setPositiveButton("导出 ZIP") { _, _ -> exportLog(dir, strips.isChecked, null) }
+            dialog.setNeutralButton("另存为", choose)
+        } else dialog.setPositiveButton("导出 ZIP", choose)
+        dialog.show()
+    }
+
+    private fun exportLog(dir: File, images: Boolean, chosen: Uri?) {
+        worker.execute {
+            val resolver = applicationContext.contentResolver
+            var created: Uri? = null
+            val message = try {
+                val name = logs.name(dir)
+                if (chosen == null && Build.VERSION.SDK_INT >= 29) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Zhenyan")
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    created = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                }
+                val uri = checkNotNull(chosen ?: created)
+                check(uri.scheme == "content")
+                checkNotNull(resolver.openOutputStream(uri, "w")).use { logs.write(dir, it, images) }
+                if (created != null && Build.VERSION.SDK_INT >= 29) {
+                    val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    check(resolver.update(uri, values, null, null) > 0)
+                    val column = MediaStore.MediaColumns.DISPLAY_NAME
+                    val saved = runCatching {
+                        resolver.query(uri, arrayOf(column), null, null, null)?.use {
+                            if (it.moveToFirst()) it.getString(0) else null
+                        }
+                    }.getOrNull() ?: name
+                    "已导出到 Download/Zhenyan/$saved"
+                } else "已导出到所选位置"
+            } catch (_: Exception) {
+                created?.let { runCatching { resolver.delete(it, null, null) } }
+                "导出失败，请检查空间或使用另一种保存方式"
+            }
+            runOnUiThread { notifyLog(message) }
+        }
+    }
+
     private fun lastDay() = java.text.SimpleDateFormat("M 月 d 日 HH:mm", java.util.Locale.CHINA).format(java.util.Date(BuildConfig.EXPIRES))
 
     private fun mustRead() {
         val memo = getPreferences(MODE_PRIVATE)
-        if (memo.getInt("read", 0) >= BuildConfig.VERSION_CODE) return
+        if (maxOf(memo.getInt("read", 0), memo.getInt("skippedIntro", 0)) >= BuildConfig.VERSION_CODE) return
         val ok = AlertDialog.Builder(this).setTitle(R.string.must_title).setMessage(R.string.must).setCancelable(false)
+            .setNegativeButton(R.string.must_skip) { _, _ -> memo.edit().putInt("skippedIntro", BuildConfig.VERSION_CODE).apply() }
             .setPositiveButton(R.string.must_ok) { _, _ -> memo.edit().putInt("read", BuildConfig.VERSION_CODE).apply() }.show()
             .getButton(AlertDialog.BUTTON_POSITIVE)
         ok.isEnabled = false
@@ -191,7 +306,9 @@ class MainActivity : AppCompatActivity() {
         binding.results.removeAllViews()
         binding.alignPanel.visibility = View.GONE
         binding.placePanel.visibility = View.GONE
+        val info = logInfo()
         worker.execute {
+            recognitionLog = logs.begin("截图识别", info)
             try {
                 val image = getImage()
                 ensureReady()
@@ -208,6 +325,8 @@ class MainActivity : AppCompatActivity() {
                 lookSeconds = (System.currentTimeMillis() - started) / 1000.0
                 val aligned = if (proposal.optBoolean("normalized")) preview else image
                 val bitmap = if (proposal.optBoolean("ok")) loadSampled(aligned, 1600) else null
+                if (bitmap == null) logs.finish(recognitionLog, proposal.optString("error", "打开图片失败"))
+                else logs.finish(recognitionLog, "等待地图对齐\n" + proposal.optString("comparison"))
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
                     setBusy(false, "")
@@ -235,6 +354,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } catch (e: Throwable) {
+                logs.finish(recognitionLog, "识别准备失败 " + e.javaClass.simpleName + "\n" + e.message)
                 runOnUiThread { setBusy(false, "出错了：${e.javaClass.simpleName}: ${e.message}") }
             }
         }
@@ -255,6 +375,9 @@ class MainActivity : AppCompatActivity() {
                 JSONObject().put("ok", false).put("error", "出错了：${e.javaClass.simpleName}: ${e.message}")
             }
             val seconds = lookSeconds + (System.currentTimeMillis() - started) / 1000.0
+            val notes = result.optJSONArray("notes")?.toString().orEmpty()
+            val message = if (result.optBoolean("ok")) result.optString("summary") else result.optString("error")
+            logs.finish(recognitionLog, message + "\n" + notes + "\n择优识别 " + selected + " · 用时 " + seconds + " 秒")
             runOnUiThread { showResult(result, seconds) }
         }
     }
@@ -522,7 +645,13 @@ class MainActivity : AppCompatActivity() {
         }
         val folder = File(filesDir, "place").absolutePath
         val layout = layoutPath; val id = game.`package` ?: game.component?.packageName ?: ""; val mode = mode()
+        val source = if (capture == null) "无障碍" else "兼容截图"
+        val speed = if (inspect) "只读" else if (mode == "fast") "快速" else "稳定"
+        val region = if (id == CHINA) "国服" else "国际服"
+        val info = logInfo() + "\n$source · $speed · $region"
+        var record: File? = null
         val started = service.start({
+            record = logs.begin(if (inspect) "编辑画面检测" else "摆阵", info)
             if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
 
             val phone = Python.getInstance().getModule("autoplace.phone")
@@ -532,15 +661,15 @@ class MainActivity : AppCompatActivity() {
             withModel("editor.onnx") { session ->
                 val model = MenuModel(session)
                 if (inspect) phone.callAttr("inspect_editor", service, model).toString()
-                else phone.callAttr("run", service, layout, folder, 0, id, mode, model).toString()
+                else phone.callAttr("run", service, layout, folder, 0, id, mode, model, record?.absolutePath.orEmpty()).toString()
             }
         }, capture) { text ->
             val result = try { JSONObject(text) } catch (e: JSONException) { JSONObject().put("text", text) }
-            val source = if (capture == null) "无障碍" else "兼容截图"
             val detail = result.optString("text").let {
                 if (capture == null) it else it.replace("请在阵眼勾选「MuMu 兼容截图」后重试", "请检查共享范围和游戏画面，未完成勿保存")
             }
             val message = PlaceService.version + " · " + source + "  " + detail
+            logs.finish(record, detail)
             service.finishBar(message)
             if (!isDestroyed) {
                 binding.status.text = message

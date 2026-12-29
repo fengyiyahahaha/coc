@@ -1,10 +1,10 @@
-# 从源码构建阵眼 HD V1.5
+# 从源码构建阵眼 V1.6.4
 
 这是构建已提供模型的 Android 应用所需的源码包。训练模型的私人截图、原始训练集、开发者的签名密钥和机器配置不随附。无需重新训练。以下步骤以 Windows x64 为例。
 
 ## 1. 准备源码和工具链
 
-下载 Release 中的 `Zhenyan-HD-v1.5.0-source.zip` 并完整解压。也可以用仓库的 Code → Download ZIP 或 GitHub 自动生成的源码归档。后两种下载把大模型分作两段。请保留所有目录层级，进入可以看到 `build_android.py` 的那一层。建议目录如 `D:\ZhenyanHD`，避免路径过长、空格和非 ASCII 字符。
+完整解压本版源码 ZIP，保留附带的模型。请保留所有目录层级，进入可以看到 `build_android.py` 的那一层。建议目录如 `D:\ZhenyanHD`，避免路径过长、空格和非 ASCII 字符。
 
 | 工具 | 本版配置 |
 | --- | --- |
@@ -46,7 +46,7 @@ py -3.12 build_android.py
 build/android-hd/app/build/outputs/apk/release/app-release.apk
 ```
 
-本版配置生成 arm64-v8a 与 x86_64 通用测试包，包名 `com.cocvision.demo`，versionCode 为 14。程序版本号须与 `autoplace/phone.py` 中的 ENGINE_REV 同步。Release 构建使用构建机的开发测试证书，首次构建时由安卓工具生成。构建时间和签名等会导致自己编译的 APK 与发布文件散列不同，无法保证覆盖安装。正式分发前请按 [Android 签名指南](https://developer.android.com/studio/publish/app-signing) 配置并妥善保管自己的发布密钥，切勿将私钥和密码提交到仓库。
+本版配置生成 arm64-v8a 与 x86_64 通用测试包，包名 `com.cocvision.demo`，versionCode 为 19。程序版本号须与 `autoplace/phone.py` 中的 ENGINE_REV 同步。Release 构建使用构建机的开发测试证书，首次构建时由安卓工具生成。构建时间和签名等会导致自己编译的 APK 与发布文件散列不同，无法保证覆盖安装。正式分发前请按 [Android 签名指南](https://developer.android.com/studio/publish/app-signing) 配置并妥善保管自己的发布密钥，切勿将私钥和密码提交到仓库。
 
 ## 3. 可选的离线单元测试
 

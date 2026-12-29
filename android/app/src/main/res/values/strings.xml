@@ -3,7 +3,8 @@
     <string name="app_name">阵型识别</string>
     <string name="pick_image">选择截图</string>
     <string name="use_sample">用示例图</string>
-    <string name="intro">阵眼 1.5 · 导入完整的 19 本村庄截图，自动高清修复并比较两版识别结果，择优用于复核和摆阵。\n\n点「摆上去」，自己进入备用阵型编辑，再点「就摆这里」。程序会移除该位置的建筑、确认清空并开始摆阵。保存由你决定。</string>
+    <string name="intro">阵眼 1.6.4 · 导入完整的 19 本村庄截图，自动高清修复并择优识别。\n\n点「摆上去」，进入备用阵型编辑，点「就摆这里」清空该位置并摆阵。主阵完成后可确认补摆陷阱与电磁塔，先摆四周，再找阵内空地。请自行核对并保存。遇到问题可在「运行日志与导出」查看记录。</string>
+    <string name="run_logs">运行日志与导出</string>
     <string name="share_screen">MuMu 兼容截图（遇到黑图时勾选，每次需授权系统共享屏幕，结束即关闭）</string>
     <string name="inspect_editor">只检测编辑画面（不摆阵）</string>
     <string name="inspect_permission">检测需要无障碍服务读取截图。打开「阵型识别」服务后，返回点「只检测编辑画面」。检测不会点击游戏按钮。</string>
@@ -25,8 +26,8 @@
     <string name="place">摆上去</string>
     <string name="mode_steady">稳定</string>
     <string name="mode_fast">快速</string>
-    <string name="mode_steady_hint">摆完自己核对，不对的修好再对一遍。整张地图放得下的约 1 到 2 分钟，小场景约 2 到 5 分钟。</string>
-    <string name="mode_fast_hint">测试中。平时约半分钟；头一次用、建筑升过级以后约 1 到 2 分钟。只核对一遍，缺什么圈出来告诉你，不自己修。小场景用不了。</string>
+    <string name="mode_steady_hint">支持分段摆放。主阵摆完后核对仓库数量，不切换「只显示城墙」。保存前请检查城墙和建筑位置。</string>
+    <string name="mode_fast_hint">快速模式暂不支持小场景。主阵摆完后核对仓库数量，不切换「只显示城墙」。保存前请检查城墙和建筑位置。</string>
     <string name="mode_fast_later">“快速”还在试，试稳了再开放。</string>
     <string name="realign">位置不对？重新对齐地图边界</string>
     <string name="place_align_first">这张图没有对齐地图边界，摆进去可能整体偏几格。请点“重新对齐地图边界”，对好再识别。</string>
@@ -49,8 +50,9 @@
     <string name="over">这一版用到 %1$s 为止。想接着用，到 github.com/yidijimao233/zhenyan 下载新版。</string>
     <string name="over_ok">知道了</string>
     <string name="must_title">用之前必看</string>
-    <string name="must">1. 有封号风险。游戏对脚本有限制，风险请自我把控。\n\n2. 只有平板能摆，手机上只能识别。只认 19 本。\n\n3. 摆到哪一格由你选，只试过战争基地。选中的那格会先被清空，别选正在用的。国际服和别的分辨率，要自己先点进那一格，打开编辑画面。\n\n4. 它不替你保存。摆完对着原图看一遍，补上陷阱，再自己点“稍后完成”。两座一样大的建筑放反了，它看不出来。\n\n5. 摆的时候别碰屏幕。要停，点上面条子里的“停止”。没摆完就停下的，别保存：点扳手，点“取消”，再点“确定”，原来的阵型还在。\n\n6. 特别大的场景摆不了，小场景只能用“稳定”。清明、水墨、皮影、青云、大秦以外的皮肤，容易认错。</string>
+    <string name="must">1. 有封号风险。游戏对脚本有限制，风险请自我把控。\n\n2. 只有平板能摆，手机上只能识别。只认 19 本。\n\n3. 摆到哪一格由你选，只试过战争基地。选中的那格会先被清空，别选正在用的。国际服和别的分辨率，要自己先点进那一格，打开编辑画面。\n\n4. 它不替你保存。主阵摆完后保持建筑可见。选择「确定」补摆剩余陷阱和电磁塔，选择「跳过」结束。请检查城墙和建筑位置后自行保存。两座一样大的建筑放反了，它看不出来。\n\n5. 摆的时候别碰屏幕。要停，点上面条子里的“停止”。没摆完就停下的，别保存：点扳手，点“取消”，再点“确定”，原来的阵型还在。\n\n6. 特别大的场景摆不了，小场景只能用“稳定”。清明、水墨、皮影、青云、大秦以外的皮肤，容易认错。</string>
     <string name="must_ok">看完了</string>
+    <string name="must_skip">跳过</string>
     <string name="old_android">摆阵要安卓 11 以上，这台不行。识别照常能用。</string>
     <string name="place_busy">正在摆，先等它摆完或点停止</string>
     <string name="next_image">前一张还在认，认完接着认这张</string>

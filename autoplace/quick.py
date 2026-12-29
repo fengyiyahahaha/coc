@@ -63,6 +63,8 @@ class Quick(Builder):
         if not p.opened:
             im = P.open_menu(p)
         if P.only_on(im):
+            # Only undo a pre-existing filter before clearing a user-confirmed slot.
+            # The Android post-placement flow never enters the menu.
             p.tap(2540, 498, '恢复显示', allow=('open',))
             s.until(lambda im: p.state_of(im) == 'open' and not P.only_on(im), what='恢复显示')
             im = P.ready(p, "恢复显示后", opened=True)

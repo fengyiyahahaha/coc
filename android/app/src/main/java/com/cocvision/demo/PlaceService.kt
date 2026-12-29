@@ -62,6 +62,7 @@ interface Hands {
     fun ask(text: String, yes: String): Boolean
 
     fun choose(text: String, left: String, right: String): Int
+    fun confirmRemaining(): Int
 
     fun mark(text: String)
 
@@ -109,7 +110,7 @@ class PlaceService : AccessibilityService(), Hands {
 
     override fun onServiceConnected() { live = this; port.open() }
     override fun onUnbind(intent: android.content.Intent?): Boolean { stop = true; pending?.complete(false); if (live === this) live = null; port.close(); hideBar(); return super.onUnbind(intent) }
-    override fun onDestroy() { stop = true; pending?.complete(false); shared?.finish(); if (live === this) live = null; pool.shutdown(); job.shutdown(); ears.looper.quitSafely(); super.onDestroy() }
+    override fun onDestroy() { stop = true; pending?.complete(false); choice?.complete(0); shared?.finish(); if (live === this) live = null; pool.shutdown(); job.shutdown(); ears.looper.quitSafely(); super.onDestroy() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() { stop = true; pending?.complete(false) }
 
@@ -325,6 +326,15 @@ class PlaceService : AccessibilityService(), Hands {
         if (stop) return 0
         if (touched) return 3
         if (always > 0) return always
+        return promptChoice(text, left, right)
+    }
+
+    override fun confirmRemaining(): Int =
+        promptChoice("是否摆放剩余建筑\n仅补陷阱和特斯拉电磁塔", "跳过", "确定")
+
+    private fun promptChoice(text: String, left: String, right: String): Int {
+        if (stop) return 0
+        if (touched) return 3
         val answer = CompletableFuture<Int>(); choice = answer
         if (touched) answer.complete(3)
         main.post {

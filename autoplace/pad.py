@@ -64,8 +64,16 @@ def measure_menu(im):
         return "E4 菜单不完整", False, None
     if not lit(green, 112) and not lit(gray, 112):
         return "E5 移除状态不清", False, None
-    only = not lit(green, 249)
-    if only and not (lit(gray, 249) or lit(red, 249) or lit(across((b > 155) & (b - r > 48)), 249)):
+    # In the war editor the pressed row can stay green. Compare it with the
+    # adjoining controls so a dim capture of the entire menu is not a press.
+    def level(y):
+        mid = at(y)
+        return np.median(g[mid-10:mid+10])
+
+    dark = across((g >= 103) & (g < 190) & (g - r > 24) & (g - b > 59))
+    pressed = lit(dark, 249) and level(249) + 30 < min(level(181), level(318))
+    only = bool(pressed) or not lit(green, 249)
+    if only and not (pressed or lit(gray, 249) or lit(red, 249) or lit(across((b > 155) & (b - r > 48)), 249)):
         return "E6 城墙开关不清", False, None
     return ("empty" if lit(gray, 112) else "full"), only, (2640, 2 * remove)
 
