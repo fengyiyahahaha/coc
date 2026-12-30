@@ -21,7 +21,7 @@ class Tee:
         except OSError: pass
 
 
-ENGINE_REV = 23
+ENGINE_REV = 24
 
 
 def _panel(result, im, dialog=False):

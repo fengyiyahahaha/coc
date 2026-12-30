@@ -1,8 +1,12 @@
-# 阵眼 HD V1.8.2 · 安卓手机适配测试版
+# 阵眼 HD V1.8.3 · 安卓手机适配测试版
 
-**[下载安卓 APK](https://github.com/fengyiyahahaha/coc/releases/download/v1.8.2/Zhenyan-HD-v1.8.2.apk)** · [完整源码 ZIP](https://github.com/fengyiyahahaha/coc/releases/download/v1.8.2/Zhenyan-HD-v1.8.2-source.zip) · [SHA-256 校验值](https://github.com/fengyiyahahaha/coc/releases/download/v1.8.2/SHA256SUMS.txt) · [编译教程](BUILD.md)
+**[下载安卓 APK](https://github.com/fengyiyahahaha/coc/releases/download/v1.8.3/Zhenyan-HD-v1.8.3.apk)** · [完整源码 ZIP](https://github.com/fengyiyahahaha/coc/releases/download/v1.8.3/Zhenyan-HD-v1.8.3-source.zip) · [SHA-256 校验值](https://github.com/fengyiyahahaha/coc/releases/download/v1.8.3/SHA256SUMS-v1.8.3.txt) · [编译教程](BUILD.md)
 
-这是基于 [yidijimao233/zhenyan v0.4](https://github.com/yidijimao233/zhenyan/tree/v0.4) 的独立修改版。安装后应用名为「阵型识别」，首页显示 **V1.8.2 · 23**。APK 沿用本仓库 V1.6.4 的测试签名。更新前请结束旧任务，未完成的摆阵不能跨版本续摆。
+**从 V1.8.2 升级**
+
+覆盖安装后，首次打开的「用之前必看」会提醒你免费获取本软件，并显示联系群号。原有六条说明和「跳过」「看完了」按钮保留。识别模型和摆阵流程沿用 V1.8.2。
+
+这是基于 [yidijimao233/zhenyan v0.4](https://github.com/yidijimao233/zhenyan/tree/v0.4) 的独立修改版。安装后应用名为「阵型识别」，首页显示 **V1.8.3 · 24**。APK 与本仓库 V1.8.2、V1.6.4 使用同一测试签名。更新前请结束旧任务，未完成的摆阵不能跨版本续摆。
 
 ## 从 V1.6.4 升级
 
@@ -40,7 +44,7 @@ py -3.13 build_android.py
 
 ## 来源与修改
 
-本版于 2026-12-30 发布，应用代码对应构建提交 `99f8a21`。
+本版于 2026-12-30 发布，应用代码对应构建提交 `0d055a7`。
 
 本仓库维护者于 2026-12-28 在 [yidijimao233/zhenyan](https://github.com/yidijimao233/zhenyan) 的 [v0.4](https://github.com/yidijimao233/zhenyan/tree/v0.4) 基础上制作了本修改版。感谢原作者。上游基线 `fdb682c`，本地 V1.5 程序基线 `49c9dca`。发布整理增加了构建入口、资源校验、Gradle Wrapper 和本说明，更新了旧版文档与示例路径。
 
@@ -58,6 +62,7 @@ py -3.13 build_android.py
 | V1.8 | 手机中心定位与上下分区、整段轨迹检查、中断原因与滑图日志 |
 | V1.8.1 | 顶部手势区避让、扫描变化重定位与日志导出修复 |
 | V1.8.2 | 手机下沿实测与下半图落点预检 |
+| V1.8.3 | 启动公告增加免费开源提醒与联系群号 |
 
 [高清修复](高清修复自动择优.md) · [外观比对](国服皮肤增强.md) · [菜单识别](编辑菜单复核.md) · [选位流程](手动选位与自动清空.md)
 
