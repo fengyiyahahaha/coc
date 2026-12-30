@@ -40,7 +40,11 @@ def lean(p, G, stops):
         if abs(p.b.t) > 4: raise view.Lost(f'量手指：{len(stops)} 次里只有 {min(i, j)} 次说得到一起')
         d = 0.0
     if abs(d) < .5: d = 0.0
-    d *= float(G.tile_to_pixel(1, 0)[0]) - float(G.tile_to_pixel(0, 1)[0]); p.b.lean = (p.b.lean or 0) + d * p.b.m
+    d *= float(G.tile_to_pixel(1, 0)[0]) - float(G.tile_to_pixel(0, 1)[0])
+    offset = (p.b.lean or 0) + d * p.b.m
+    if not np.isfinite(offset) or abs(offset) > .08*p.b.w:
+        raise view.Lost('手指横向偏移过大，请关闭分屏或屏幕放大后重新检测')
+    p.b.lean = offset
     if d: print(f'  建筑比手指靠右 {p.b.lean:.0f}（真实像素），以后都补上', flush=True)
     return d
 def spots(G, u, v):

@@ -25,6 +25,14 @@ class Split:
     def free(s, X, Y, pad=14):
         return all(not (x0 - pad < X < x1 + pad and y0 - pad < Y < y1 + pad) for x0, y0, x1, y1 in s.screens())
     def blank(s, left, move=0.0, across=0.0):
+        if s.far:
+            import dual
+            dual.system_areas(s)
+            point = dual.lane(s, left, move, across)
+            if point is None and not (move or across):
+                point = dual.lane(s, not left)
+            if point is None: raise s.lost('这一侧没有安全的滑动路径')
+            return point
         lo, hi = s.hand; best = None; edge = .1 * s.h; Q = s.menu_box()
         for X in np.linspace(.04, .46, 22) * s.w:
             X = X if left else s.w - X
@@ -42,12 +50,19 @@ class Split:
         return view.Lost(why)
 
     def split(s, o, a):
+        if s.far:
+            import dual
+            dual.system_areas(s)
         X, Y = s.map_at(*o); s.m = a * s.m / A; s.cx = X; s.off = TOP - Y / s.m; s.on = s.sure = True; s.dirty = False; s.world = {}
         im = s.take(); s.keep(im, 2); s.ref = s.edges(s.world[2]); s.known = [s.rows(s.band)]
         for _ in range(6):
             if s.within(): break
             s.check(s.pull_in()); s.keep(s.eye, 2); s.ref = s.edges(s.world[2])
-        s.ceil, s.floor = -1e9, 1e9; s.floor = s.pull(-1); s.ceil = s.pull(1)
+        s.ceil, s.floor = -1e9, 1e9
+        if s.far:
+            dual.scan(s)
+        else:
+            s.floor = s.pull(-1); s.ceil = s.pull(1)
         if (TOP - s.ceil) * s.m < s.hand[0] - 2: raise s.lost('往下拖到头，最上角还够不着')
         s.stuck_low(); s.check(s.settle_shelf())
         print(f'  分段摆：一格半宽 {s.m * A:.1f} 像素，一屏看得见 {(s.band[1] - s.band[0]) / s.m / (LOW - TOP) * 100:.0f}% 的地图', flush=True); s.ref = s.edges(s.world[2]); s.base = s.world[2].copy(); s.moves = s.pulled = 0
@@ -81,6 +96,7 @@ class Split:
 
     def take(s):
         raw = bytes(s.b.shot(True))
+        if s.far and s.b.stopped(): s.check(-9)
         if len(raw) != s.w * s.h * 4: raise s.lost('系统没给截图')
         s.eye = Image.frombuffer('RGBA', (s.w, s.h), raw, 'raw', 'RGBA', 0, 1).convert('RGB'); return s.eye
     def stir(s):
@@ -104,10 +120,12 @@ class Split:
         from cam import edge, gray
         return edge(gray(im))
     def spots(s, off, most=6, everywhere=False):
-        w, h = 92, 70; keep = s.off; s.off = off; a, b = s.rows(s.band); L = []
+        # Wide phone views leave only narrow triangles of fixed scenery near mid-map.
+        w, h = (56, 42) if s.far and not everywhere else (92, 70)
+        keep = s.off; s.off = off; a, b = s.rows(s.band); L = []
         try:
-            for x0 in range(4, 1400 - w - 4, 46):
-                for y0 in range(max(2, int(a / 2) + 6), min(918, int(b / 2) - 6) - h, 35):
+            for x0 in range(4, 1400 - w - 4, w//2):
+                for y0 in range(max(2, int(a / 2) + 6), min(918, int(b / 2) - 6) - h, h//2):
                     box = [(2 * x0, 2 * y0), (2 * (x0 + w), 2 * y0), (2 * x0, 2 * (y0 + h)), (2 * (x0 + w), 2 * (y0 + h)), (2 * x0 + w, 2 * y0 + h)]
                     if not any(k[0] + 8 <= 2 * y0 and 2 * (y0 + h) <= k[1] - 8 for k in s.known): continue
                     if s.murk.crop((x0, y0, x0 + w, y0 + h)).getbbox(): continue
@@ -118,15 +136,19 @@ class Split:
         finally: s.off = keep
         out = []
         for v, q in sorted(L, reverse=True):
-            if v > 3 and all(abs(q[0] - r[0]) + abs(q[1] - r[1]) > 110 for r in out): out.append(q)
+            if v > 3 and all(abs(q[0] - r[0]) + abs(q[1] - r[1]) > (68 if w == 56 else 110) for r in out): out.append(q)
             if len(out) == most: break
         return out
     def measure(s, im, R=45, everywhere=False, least=2):
         from cam import shift
-        spots = s.spots(s.off, everywhere=everywhere)
+        spots = s.spots(s.off, most=18 if s.far and not everywhere else 6, everywhere=everywhere)
         if len(spots) < 2: return None
         cur = Image.new('RGB', (1400, 920), (90, 90, 90)); a, b = s.rows((s.band[0], s.band[1])); y0, y1 = max(0, int(np.ceil(a / 2)) * 2), min(1840, int(b / 2) * 2); x0, x1 = max(0, int(np.ceil(s.back(0, 0)[0] / 2)) * 2), min(2800, int(s.back(s.w, 0)[0] / 2) * 2)
-        cur.paste(s.piece(im, s.map_at, (x0, y0, x1, y1), 2), (x0 // 2, y0 // 2)); got = [k for k in shift(s.ref, s.edges(cur), R, spots) if k[2] >= GOOD]
+        cur.paste(s.piece(im, s.map_at, (x0, y0, x1, y1), 2), (x0 // 2, y0 // 2))
+        edges = s.edges(cur)
+        got = [k for k in shift(s.ref, edges, R, spots[:6]) if k[2] >= GOOD]
+        if len(spots) > 6 and len(got) < max(3, least):
+            got += [k for k in shift(s.ref, edges, R, spots[6:]) if k[2] >= GOOD]
         for k in sorted(got, key=lambda k: -k[2]):
             same = [q for q in got if abs(q[0] - k[0]) <= 3 and abs(q[1] - k[1]) <= 3]
             if len(same) >= least and len(same) > len(got) / 2: return tuple(sum(q[i] for q in same) / len(same) for i in (0, 1))
@@ -155,13 +177,14 @@ class Split:
     def within(s):
         r = 43 * A * s.m; c = s.w / 2; d = PARK * s.m; return bool(s.cx - r >= min(s.side_at(270, 0)[0], c - r - d) and s.cx + r <= max(s.key_at(2590, 0)[0], c + r + d))
     def pull_in(s):
+        import view
         if s.dirty:
             r = s.settle_shelf()
             if r < 0: return r
         for part in (1, .7, .5, .35, .25):
             for left in (False, True):
                 try: s.blank(left, 0.0, (s.w / 2 - s.cx) * part)
-                except Exception: continue
+                except view.Lost: continue
                 s.pulled += 1; print(f'  地图横着跑远了，拖回来（第 {s.pulled} 次）：差 {(s.cx - s.w / 2) / s.m / A / 2:.0f} 格', flush=True); return s.shift_by(0.0, 0.0, False, (s.w / 2 - s.cx) * part)
         raise s.lost('地图横着跑远了，没有空地能把它拖回来')
 
@@ -194,24 +217,42 @@ class Split:
         from droid import strokes, text
         n = 14; (X0, Y0), (X1, Y1) = path
         ops = [f'd 0 {X0:.1f} {Y0:.1f}', 'w 40'] + [f'm 0 {X0 + (X1 - X0) * i / n:.1f} {Y0 + (Y1 - Y0) * i / n:.1f};w {ms // n}' for i in range(1, n + 1)] + ['w 260', 'u 0']
-        return s.b.play(text(strokes(';'.join(ops))[0]))
+        if s.far:
+            import dual
+            event = dual.record_pan(s, path)
+        status = s.b.play(text(strokes(';'.join(ops))[0]))
+        if s.far:
+            event['返回值'] = int(status)
+            if status < 0:
+                event['中断原因'] = str(s.b.why() or '系统未提供原因')
+                s.check(status)
+        return status
     def recentre(s):
         s.ensure(); off = min(max(760 - s.mid() / s.m, s.ceil + 3), s.floor - 3); s.check(s.go(off, ok=(off - PARK, off + PARK)))
     def middle(s, o, a, d):
         keep = s.m, s.cx, s.off; X, Y = s.map_at(*o); move = d * s.m; s.m = a * s.m / A; s.cx = X; s.off = TOP - Y / s.m
         try:
-            for left in (False, True):
-                try: x, y = s.blank(left, move); break
-                except Exception:
-                    if left: raise
+            if s.far:
+                import dual
+                (x, y), move = dual.route(s, move)
+            else:
+                for left in (False, True):
+                    try: x, y = s.blank(left, move); break
+                    except Exception:
+                        if left: raise
         finally: s.m, s.cx, s.off = keep
         return s.send(((x, y), (x, y + move)), 260)
     def shift_by(s, move, push, first, across=0.0):
         was, wasx = s.off, s.cx; s.take(); shelf = s.shelf(); one = s.first()
-        for left in (False, True):
-            try: X, Y = s.blank(left, move, across); break
-            except Exception:
-                if left: raise
+        if s.far:
+            import dual
+            (X, Y), move = dual.route(s, move, across, shorten=True)
+            s.requested = move
+        else:
+            for left in (False, True):
+                try: X, Y = s.blank(left, move, across); break
+                except Exception:
+                    if left: raise
         r = s.send(((X, Y), (X + across, Y + move)), 260)
         if r < 0: return r
         s.moves = getattr(s, 'moves', 0) + 1; time.sleep(.1); s.off -= (move - push) / s.m; s.cx += across; last = None
@@ -232,6 +273,8 @@ class Split:
             s.drawn = getattr(s, 'drawn', 0) + 1; print(f'  拖地图以后栏里变了，收一下（第 {s.drawn} 次）', flush=True); r = s.settle_shelf()
             if r < 0: return r
             im = s.eye
+        if s.far:
+            s.trace['滑图'][-1]['实移'] = [round(float(s.cx-wasx), 2), round(float((was-s.off)*s.m), 2)]
         if first: s.keep(im, 2); s.ref = s.edges(s.world[2]); s.known.append(s.rows(s.band))
         return 1
     def shelf(s):
@@ -249,19 +292,25 @@ class Split:
         s.dirty = False; return 1
     def go(s, off, first=False, ok=None):
         ok = ok or (off - 40, off + 40); step = .8 * (s.hand[1] - s.hand[0])
+        if s.far: step = .29*s.h
         if s.dirty and not first:
             X, Y = s.blank(True); r = s.b.play(f'0 60 {X:.1f} {Y:.1f} {X:.1f} {Y:.1f}')
             if r < 0: return r
             s.dirty = False; time.sleep(.15)
         stuck = 0
-        for _ in range(6):
+        for _ in range(10 if s.far else 6):
             if ok[0] <= s.off <= ok[1]: return 1
             want = (s.off - off) * s.m; push = s.eaten if want > 0 else -s.eaten; move = max(-step, min(step, want + push)); was = s.off
             r = s.shift_by(move, push, first)
             if r < 0: return r
+            if s.far: move = s.requested
             went = (was - s.off) * s.m; short = (abs(move) - abs(went)) if went * move >= 0 else abs(move)
-            stuck = stuck + 1 if abs(went) < 5 and abs(move) > 90 else 0
-            if stuck == 2 and not ok[0] <= s.off <= ok[1]: raise s.lost(f'地图拖不动了：要 {off:.0f}，停在 {s.off:.0f}')
+            threshold = .045*s.h if s.far and first else 90
+            stuck = stuck + 1 if abs(went) < 5 and abs(move) > threshold else 0
+            if stuck == 2 and not ok[0] <= s.off <= ok[1]:
+                import view
+                error = view.PanLimit if s.far and first else view.Lost
+                raise error(f'地图拖不动了：要 {off:.0f}，停在 {s.off:.0f}')
             if abs(went) >= 5 or abs(move) <= 90: s.eaten = min(70.0, max(0.0, short if abs(went) >= 5 else s.eaten + 30))
         raise s.lost(f'地图挪不到位：要 {off:.0f}，停在 {s.off:.0f}')
     def need(s, pts):
@@ -285,16 +334,28 @@ class Split:
         lo, hi = s.ceil - 6, s.floor + 6; a, b = s.hand; Q, K = s.menu_box(), s.save_box()
         for x, y, start in pts:
             X = (x - 1400) * s.m + s.cx; top, low = a, b
+            if s.far and not start:
+                finger = X - (s.lean or 0)
+                if min(X, finger) < .43 * s.w: top = max(top, .13 * s.h + 8)
+                x0, y0, x1, _ = s.tip_box()
+                if min(X, finger) < x1+10 and max(X, finger) > x0-10: low = min(low, y0-8)
             if start:
                 top = max(a, (.13 * s.h + 8) if s.far and X < .43 * s.w else .06 * s.h)
                 x0, y0, x1, y1 = s.panel(); low = min(b, y0 - 8) if x0 - 10 < X < x1 + 10 else b
                 if X > Q[0] - 20: top, low = (max(top, K[3] + 20), low) if below else (top, min(low, K[1] - 20))
             lo, hi = max(lo, y - low / s.m), min(hi, y - top / s.m)
+        if s.far and lo <= hi:
+            import dual
+            return dual.unblocked(s, pts, lo, hi, below)
         return lo, hi
     def reach(s, lo, hi):
         s.ensure()
         if lo > hi: raise s.lost('这一笔太长，一屏放不下')
         if lo <= s.off <= hi: return 1
+        if s.far:
+            # Move just far enough to expose a covered centre row.
+            margin = min(25., (hi-lo)/3)
+            return s.go(min(max(s.off, lo+margin), hi-margin), ok=(lo, hi))
         for off in sorted(s.ends(), key=lambda q: abs(q - s.off)):
             if lo <= off <= hi:
                 a, b = max(lo, off - PARK), min(hi, off + PARK); return s.go(min(max(off, a + 4), b - 4) if b - a > 8 else (a + b) / 2, ok=(a, b))
@@ -303,10 +364,14 @@ class Split:
         if not s.on: return
         top, low = s.ceil + 3 + s.hand[0] / s.m, s.floor - 3 + s.hand[1] / s.m
         s.check(s.reach(*s.need([(x, q, False) for x, y in pts for q in (min(y, max(y - 70, top)), max(y, min(y + 70, low)))])))
-    @staticmethod
-    def check(r):
+    def check(s, r):
         import pad
-        if r == -9: raise pad.Stopped('你点了停止')
+        if r == -9 or s.far and r < 0:
+            why = str(s.b.why() or f'手势中断（{r}），系统未提供原因')
+            if s.far:
+                s.trace['中断原因'] = why
+                why = s.trace['阶段'] + ' · ' + why
+            raise pad.Stopped(why)
         if r == -1: raise pad.Touched()
         if r < 0: raise pad.Unsafe(f'系统没有执行手势（{r}）')
 
@@ -366,7 +431,9 @@ class Split:
         if r: s.held = None; s.sure = s.sure and not s.on; s.mine = False
         return r
     def sweep(s, again=2):
-        s.ensure(); T, L = s.ends(); dim = s.DIM * s.h / s.m; mid = (T + L) / 2; far = s.far and T + s.band[1] / s.m < L + dim; order = [T, *([mid] if far else []), L]; seen = {}; shots = {}
+        s.ensure(); T, L = s.ends(); dim = s.DIM * s.h / s.m; mid = (T + L) / 2
+        far = s.far and T + (s.band[1] - s.band[0]) / s.m < L + dim
+        order = [T, *([mid] if far else []), L]; seen = {}; shots = {}
         if abs(s.off - T) >= abs(s.off - L): order.reverse()
         for off in order:
             if off == mid: s.check(s.go(mid, ok=(mid - PARK, mid + PARK)))
@@ -384,10 +451,13 @@ class Split:
                 s.check(s.pull_in()); return s.sweep(again - 1)
             for k in (1, 2): s.keep(im, k)
             seen[off] = s.rows(s.band); shots[off] = im, s.off, s.cx
+        seam = seen[T][1] >= seen[L][0]
+        if far:
+            seam = seen[T][1] >= seen[mid][0] and seen[mid][1] >= seen[L][0]
         seen = seen[T], seen[L]
         if s.far:
             here = s.off, s.cx; s.world.pop(1)
             for off in (L, T, *([mid] if far else [])): im, s.off, s.cx = shots[off]; s.keep(im, 1, rows=(seen[0][1] - 12, seen[1][0] + dim) if off == mid else None)
             im = shots[order[-1]][0]; s.off, s.cx = here
-        if seen[0][0] > s.top_off() + s.band[0] / s.m + 1 or seen[1][0] < s.low_off() + s.band[0] / s.m - 1 or seen[0][1] < seen[1][0]: raise s.lost('对账时上下两屏没接上')
+        if seen[0][0] > s.top_off() + s.band[0] / s.m + 1 or seen[1][0] < s.low_off() + s.band[0] / s.m - 1 or not seam: raise s.lost('对账时上下两屏没接上')
         return im

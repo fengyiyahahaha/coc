@@ -1,6 +1,7 @@
 package com.cocvision.demo;
 
 import java.io.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
@@ -67,11 +68,18 @@ public class RunLogsTest {
         require(text.keySet().equals(Set.of("summary.txt", "info.txt", "report.json", "result.txt", "log.txt", "stock.jsonl")));
         var full = dump(book, run, true, base.resolve("tray.zip"));
         require(full.size() == 8 && full.containsKey("tray-after.png") && full.containsKey("tray-before.png"));
-        for (var data : text.values()) require(!new String(data).contains("private"));
+        for (var data : text.values()) require(!new String(data, UTF_8).contains("private"));
+        String detail = "{\"detail\":\"File \\\"/data/user/0/app/files/dual.py\\\", line 231\\nFile \\\"/storage/0/a.py\\\", line 8\"}";
+        Files.writeString(folder.resolve("report.json"), detail);
+        Files.writeString(folder.resolve("stock.jsonl"), "{\"uri\":\"content://local/item\\n下一行\"}\n");
+        var escaped = dump(book, run, false, base.resolve("escaped.zip"));
+        require(new String(escaped.get("report.json"), UTF_8).equals(
+            detail.replace("/data/user/0/app/files/dual.py", "[本地路径]").replace("/storage/0/a.py", "[本地路径]")));
+        require(new String(escaped.get("stock.jsonl"), UTF_8).equals("{\"uri\":\"[本地路径]\\n下一行\"}\n"));
         Files.writeString(folder.resolve("log.txt"), "line\n".repeat(500000) + "final line");
         var capped = dump(book, run, false, base.resolve("tail.zip"));
         var tail = capped.get("log.txt.tail.txt");
-        require(tail.length <= 2097152 && new String(tail).endsWith("final line"));
+        require(tail.length <= 2097152 && new String(tail, UTF_8).endsWith("final line"));
         for (File reject : List.of(first, base.toFile())) {
             try {
                 book.write(reject, new ByteArrayOutputStream(), false);
@@ -81,6 +89,6 @@ public class RunLogsTest {
         require(Files.readString(legacy.resolve("report.json")).contains("库存"));
         require(new RunLogs(folder.resolve("log.txt").toFile()).begin("不可写", "测试") == null);
         System.out.println(base);
-        System.out.println("PASS empty, legacy, retention, restart, interrupted, summary, allowlist, optional crops, redaction, cap, invalid paths, read-only");
+        System.out.println("PASS empty, legacy, retention, restart, interrupted, summary, allowlist, optional crops, redaction, JSON escapes, cap, invalid paths, read-only");
     }
 }

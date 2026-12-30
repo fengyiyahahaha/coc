@@ -59,7 +59,8 @@ class Droid(Base):
 
     def tell(self, text): self.words = text; self.b.say(text)
     def halt(self):
-        if self.b.stopped(): raise Stopped("你点了停止")
+        if self.b.stopped():
+            raise Stopped(self.b.why() or "操作已中断，系统未提供原因")
     def check(self):
         self.halt()
         if self.b.touched(): raise Touched()
@@ -69,6 +70,9 @@ class Droid(Base):
         try: super().guard(why, allow, at)
         except Unsafe: self.check(); raise
     def settle_down(self, edit=True, again=True):
+        if self.far:
+            self.at = None
+            raise Stopped((self.b.why() or "手机手势中断") + "，未自动重摆，未完成勿保存")
         print("  被碰了，先停手：", self.b.why(), flush=True); self.at = None; self.only = None if getattr(self, "only", False) is not False else False; words = "你碰了屏幕，3 秒没动静就接着摆"; self.b.say(words); t = time.time(); left = box = False; held = 0; away = 0; before = None; still = time.time(); from place import asks; from nav import page
         gone = False
         while True:
@@ -96,6 +100,7 @@ class Droid(Base):
         t = time.time(); n = 0
         while n < 4 or time.time() - t < 6:
             self.halt(); b = bytes(self.b.shot(full)); w, h = (W, H) if full else (W2, H2); n += 1
+            if self.far: self.halt()
             if len(b) == w * h * 4: return Image.frombuffer("RGBA", (w, h), b, "raw", "RGBA", 0, 1).convert("RGB")
             print(f"  第 {n} 次没截到图，代号 {b[0] if len(b) else '空'}", flush=True)
             if len(b) and b[0] in (97, 99) and n >= 2: break
@@ -115,7 +120,9 @@ class Droid(Base):
     def shot(self): return self._image(True)
 
     def _ok(self, r):
-        if r == -9: self.halt(); raise Stopped("你点了停止")
+        if r == -9: raise Stopped(self.b.why() or "手势中断（-9），系统未提供原因")
+        if self.far and r < 0:
+            raise Stopped((self.b.why() or f"手机手势失败（{r}）") + "，未完成勿保存")
         if r == -1: raise Touched()
         if r < 0: raise Unsafe(f"系统没有执行手势（{r}）")
         return True
@@ -142,13 +149,14 @@ class Droid(Base):
             near = min(self.near, d / 2); first = [*pts[:-1], at(d - near)]
             wait, a, b = (self.gap, self.lift, self.carry) if kind == "放" else (self.wait, self.grab, self.pull)
             q = settle([first[-1], pts[-1]], self.share); out.append(f"{wait} {a} {b} {len(first)} " + " ".join(f"{x:.1f} {y:.1f}" for x, y in [*first, *q[1:]]))
-        for i in range(0, len(out), MANY):
+        batch = 4 if self.far else MANY
+        for i in range(0, len(out), batch):
             sent = False
-            try: self.guard(why); self.check(); sent = True; self._ok(self.b.paced(";".join(out[i:i+MANY])))
+            try: self.guard(why); self.check(); sent = True; self._ok(self.b.paced(";".join(out[i:i+batch])))
             except Touched as e: e.done = i + (self.b.done() if sent else 0); raise
         if self.hit(): e = Touched(); e.done = len(out); raise e
     @property
-    def far(self): return bool(getattr(self.b, "far", False))
+    def far(self): return getattr(self.b, "far", False) is True
     def split(self, o, a):
         go = getattr(self.b, "split", None)
         if go is None: return None

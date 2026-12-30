@@ -76,6 +76,22 @@ class Quick(Builder):
         p = s.p
         s.prepare_editor()
         p.pinch(1400, 1060, 640, 150, why='缩到最小', allow=('open',)); tray.fling(p); time.sleep(0.1); im = p.half(); s.early = None
+        if p.far:
+            p.editor_phase = "手机底栏校准"
+            previous = None
+            for _ in range(6):
+                p.check()
+                measured = p.b.stock() if p.state_of(im) == "open" and P.is_empty(im) else None
+                if measured and previous and max(abs(a-b) for a, b in zip(measured, previous)) <= 2:
+                    p.b.t, p.b.d = measured
+                    p.b.bounds()
+                    p.editor_phase = ""
+                    print("  已核对建筑底栏", p.b.metrics(), flush=True)
+                    break
+                previous = measured
+                im = p.half()
+            else:
+                raise pad.Unsafe("未确认清空后的建筑栏或图标，未拖取建筑，请勿保存")
         def look():
             t = time.time(); s.eyetime = 0
             try: s.early = view.calibrate(im, view.SPOTS_MENU), dict(view.now); s.eyetime = time.time() - t
@@ -84,6 +100,22 @@ class Quick(Builder):
         p.tap(2202, 570, '收菜单', allow=('open',)); s.until(lambda im: p.state_of(im) == 'closed', what='菜单收起'); p.opened = False
     def area(s):
         t = time.time(); s.eye.join(); print(f'  等对场景 {time.time()-t:.1f} 秒，对场景用了 {s.eyetime:.1f} 秒', flush=True); how = '对上了认过的场景'
+        if s.p.far:
+            import dual
+            cellx = s.t.find(s.p, 'clan_castle') or s.t.find(s.p, 'mortar')
+            if not cellx: raise view.Lost('底栏没有可用于校准的三格建筑')
+            try:
+                s.G = dual.locate(s.p, cellx, s.early)
+            except view.Lost as e:
+                print('  中心定位未通过，转入原有校准', str(e), flush=True)
+                s.p.b.trace['定位'] = '原校准'
+                s.p.b.trace['回退原因'] = str(e)
+                dual.phase(s.p.b, '校准地图边界')
+                s.p.b.lean = None
+                s.G = edges.locate(s.p, cellx)
+            s.p.check()
+            s.fits(); s.save_cam(); s.G0 = s.Gb = s.G; s.lap('手机中心定位和上下扫描')
+            return
         try:
             if s.early:
                 d = view.shift(s.early[1]['ref'], view.edge(view.gray(s.p.recent(1.0))))[0]
@@ -92,7 +124,6 @@ class Quick(Builder):
             else: s.p.pinch(1400, 1000, 800, 180); time.sleep(0.5); s.G = view.near(s.p, view.calibrate(s.p.half())); s.G = view.center(s.p, s.G)
         except view.Lost as e:
             print('  ', str(e)[:120], flush=True); s.G = edges.locate(s.p, s.t.find(s.p, 'clan_castle') or s.t.find(s.p, 'mortar')); how = '新场景，摸了边界、验了外圈'
-        if s.p.far and s.p.b.lean is None: edges.feel.try_lean(s.p, s.G, s.t.find(s.p, 'clan_castle') or s.t.find(s.p, 'mortar'))
         s.p.check()
         s.fits(); s.save_cam(); s.G0 = s.Gb = s.G; s.lap('认区域：' + how)
     def careful(s):
@@ -102,7 +133,8 @@ class Quick(Builder):
         if not s.mend: raise pad.Stopped('这个场景太小，一屏放不下整张地图，“快速”还不会分段摆。换成“稳定”，或者给这个阵型位换个大一点的场景')
         got = s.p.split(view.now['o'], view.now['a'])
         if not got: raise pad.Stopped('这个场景太小，缩到底也放不下整张地图，边上的点不到。给这个阵型位换个大一点的场景再摆')
-        s.p.tell('场景小，分段摆'); s.G = view.whole(*got)
+        if not s.p.far: s.p.tell('场景小，分段摆')
+        s.G = view.whole(*got)
     def save_cam(s):
         s.base = view.now['im']; s.base.save(RUN + '/base.png'); s.base.save(RUN + '/ref.png'); json.dump({'o': view.now['o'], 'a': view.now['a'], 'ok': True}, open(RUN + '/cam.json', 'w'))
     def still(s, limit=1.5, was=None, expect=None):
@@ -145,6 +177,9 @@ class Quick(Builder):
         if not s.p.halved: s.p.tell(f'摆城墙，{len(W)} 块'); s.quick_walls(W, road); s.p.tell(f'摆建筑，{len(B)} 座'); s.quick_buildings(B); return
         for k, (b, w, single) in enumerate(s.halves(B, W)):
             s.leg, s.last_leg = k, k == 1; name = '下半张' if k else '上半张'
+            if s.p.far:
+                import dual
+                dual.phase(s.p.b, '切换到' + name)
             for _ in range(12):
                 try:
                     if k: tray.home(s.p)
@@ -152,15 +187,41 @@ class Quick(Builder):
                     break
                 except pad.Touched: s.recover()
             else: raise pad.Stopped('一直有人碰屏幕')
-            s.p.tell(f'{name}：摆城墙，{len(w) + len(single)} 块'); chains, small = plan(w); s.quick_walls(w + single, (chains, small + single)); s.p.tell(f'{name}：摆建筑，{len(b)} 座'); s.quick_buildings(b)
+            if s.p.far: s.p.b.trace['阶段'] = name + '城墙'
+            s.p.tell(f'{name}：摆城墙，{len(w) + len(single)} 块'); chains, small = plan(w); s.quick_walls(w + single, (chains, small + single))
+            if s.p.far: s.p.b.trace['阶段'] = name + '建筑'
+            s.p.tell(f'{name}：摆建筑，{len(b)} 座'); s.quick_buildings(b)
     def halves(s, B, W):
         out = ([], [], []), ([], [], []); row = abs(s.px(1, 0)[1] - s.px(0, 0)[1])
-        for b in B: n = building_size(b['type']); k = s.p.side([(*s.px(b['tx'] + n/2 + P.off(n), b['ty'] + n/2 + P.off(n)), False)]); out[1 if k is None else k][0].append(b)
+        for b in B:
+            n = building_size(b['type'])
+            if s.p.far: k = int(b['tx'] + b['ty'] + n > 44)
+            else: k = s.p.side([(*s.px(b['tx'] + n/2 + P.off(n), b['ty'] + n/2 + P.off(n)), False)])
+            out[1 if k is None else k][0].append(b)
         for c in map(tuple, W):
             x, y = s.px(c[0] + .5, c[1] + .5); k = s.p.side([(x, y, True), (x, y - row, False), (x, y + row, False)]); one = k is None
-            if one: k = s.p.side([(*s.px(c[0] + .5 + P.off(1), c[1] + .5 + P.off(1)), False)])
+            if s.p.far:
+                half = int(c[0] + c[1] + 1 > 44)
+                one, k = k != half, half
+            elif one: k = s.p.side([(*s.px(c[0] + .5 + P.off(1), c[1] + .5 + P.off(1)), False)])
             out[1 if k is None else k][2 if one else 1].append(c)
+        if s.p.far:
+            s.p.b.trace['分组'] = [{'建筑': len(b), '城墙': len(w)+len(o)} for b, w, o in out]
+            if '下沿实测' in s.p.b.trace:
+                s.check_lower_drops(*out[1])
         print('  分两屏：', ' | '.join(f'建筑 {len(b)}，墙 {len(w)}，单放的墙 {len(o)}' for b, w, o in out), flush=True); return out
+    def check_lower_drops(s, buildings, chains, singles):
+        # A visible cell can still put the release point behind the tray.
+        # Check individual wall drops too, since a chain can fall back to singles.
+        camera = s.p.b
+        targets = [(b['tx'], b['ty'], building_size(b['type'])) for b in buildings]
+        targets.extend((x, y, 1) for x, y in chains + singles)
+        for x, y, n in targets:
+            release = drop(s.G, 0, n, x, y)[1][-1]
+            if camera.drop_range([release]) is None:
+                camera.trace['下半图受阻目标'] = [int(x), int(y), int(n)]
+                raise view.Lost(f'下半图 ({x},{y}) 的 {n}×{n} 落点被遮挡，尚未摆放，请缩小地图后重试')
+        camera.trace['下半图落点已核对'] = len(targets)
     def wall_stock(s, must=True):
         for _ in range(12):
             if s.p.hit(): s.recover()

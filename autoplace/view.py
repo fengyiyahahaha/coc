@@ -42,6 +42,8 @@ SPOTS=[(100,140,330,400),(960,120,1240,330)]
 CORNERS=[(110,95,330,190),(980,60,1230,180),(110,560,330,740),(1000,560,1230,740)]
 SPOTS_MENU=[(100,140,330,400),(130,520,430,740)]
 class Lost(Exception): pass
+class PanLimit(Lost):
+    """Repeated, registered pans stopped at the same camera position."""
 now={}
 
 def _ncc(b,t):
@@ -130,7 +132,7 @@ def pull(p,G):
         if not p.far: break
         x,y=now['o']; a=now['a']; mid=y+44*0.75*a; low=p.lowest()-(42+20+3+2*1.12-44)*0.75*a
         to=low-30 if mid>low-8 else min(760,low-30) if mid<760-1.5*a else None
-        if to is None: break
+        if to is None or abs(to-mid) < 2: break
         from place import deselect; d=to-mid; print(f'  地图停得偏，竖着挪 {d:.0f}',flush=True); was=p.b.eye; p.middle((x,y),a,d+lost); time.sleep(0.5); deselect(p); h=p.half(); k=p.b.went((x,y),a,was,p.b.eye,420)
         if k is None: raise Lost('挪了地图以后认不出挪到哪了')
         G=adopt(h,x+k[0],y+k[1],a); lost+=to-(now['o'][1]+44*0.75*a)

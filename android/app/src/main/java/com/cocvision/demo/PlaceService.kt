@@ -16,6 +16,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Display
+import android.hardware.display.DisplayManager
+import android.view.WindowInsets
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -86,6 +88,8 @@ class PlaceService : AccessibilityService(), Hands {
     private val ears = Handler(android.os.HandlerThread("cocplace-ears").apply { start() }.looper)
     private var lastShot = 0L
     @Volatile private var shared: CaptureService? = null
+    @Volatile private var motion: PhoneMotion? = null
+    private var targetPackage = ""
     private var held: StrokeDescription? = null
     @Volatile private var stop = false
     @Volatile private var strict = false
@@ -102,23 +106,30 @@ class PlaceService : AccessibilityService(), Hands {
     private var stopButton: Button? = null
     private var yesButton: Button? = null
     private var leftButton: Button? = null
-    private var pending: CompletableFuture<Boolean>? = null
+    @Volatile private var pending: CompletableFuture<Boolean>? = null
     @Volatile private var choice: CompletableFuture<Int>? = null
     private var lines: View? = null
 
     private val port = DebugPort(this)
 
     override fun onServiceConnected() { live = this; port.open() }
-    override fun onUnbind(intent: android.content.Intent?): Boolean { stop = true; pending?.complete(false); if (live === this) live = null; port.close(); hideBar(); return super.onUnbind(intent) }
-    override fun onDestroy() { stop = true; pending?.complete(false); choice?.complete(0); shared?.finish(); if (live === this) live = null; pool.shutdown(); job.shutdown(); ears.looper.quitSafely(); super.onDestroy() }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() { stop = true; pending?.complete(false) }
+    override fun onUnbind(intent: android.content.Intent?): Boolean { interrupt("无障碍服务已断开"); if (live === this) live = null; port.close(); hideBar(); return super.onUnbind(intent) }
+    override fun onDestroy() { interrupt("无障碍服务已结束"); shared?.finish(); if (live === this) live = null; pool.shutdown(); job.shutdown(); ears.looper.quitSafely(); super.onDestroy() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (motion == null || !strict || !working || targetPackage.isBlank() ||
+            event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val owner = event.packageName?.toString() ?: return
+        if (owner != targetPackage && owner != packageName) interrupt("已切出游戏或弹出系统窗口，未完成勿保存")
+    }
+    override fun onInterrupt() { interrupt("无障碍服务被中断") }
 
-    fun start(work: () -> String, capture: CaptureService? = null, done: (String) -> Unit): Boolean {
+    fun start(work: () -> String, capture: CaptureService? = null, game: String = "", done: (String) -> Unit): Boolean {
         if (working) return false
         working = true; stop = false; strict = false; touched = false; reason = ""; held = null
+        motion = if (phone) screen().let { PhoneMotion(it.first, it.second) } else null
+        targetPackage = game
         shared = capture
-        capture?.onLost = { halt() }
+        capture?.onLost = { interrupt("屏幕共享已中断") }
         main.removeCallbacks(tidy)
         showBar()
         job.execute {
@@ -127,6 +138,8 @@ class PlaceService : AccessibilityService(), Hands {
                 capture?.onLost = null
                 capture?.finish()
                 shared = null
+                motion = null
+                targetPackage = ""
                 working = false
                 strict = false
                 done(result)
@@ -144,9 +157,41 @@ class PlaceService : AccessibilityService(), Hands {
     private fun px(v: Int) = if (Build.VERSION.SDK_INT < 30) v else v * screen().second / 1840
 
     private val phone get() = Build.VERSION.SDK_INT >= 30 && screen().let { it.first > it.second * 1.68 }
+    @Synchronized private fun interrupt(why: String): Int {
+        if (!stop) reason = why
+        stop = true
+        pending?.complete(false)
+        choice?.complete(0)
+        return -9
+    }
+
+    @RequiresApi(30)
+    private fun phoneFrame(guard: PhoneMotion): String? {
+        val metrics = getSystemService(WindowManager::class.java).maximumWindowMetrics
+        val w = metrics.bounds.width()
+        val h = metrics.bounds.height()
+        val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+        val insets = metrics.windowInsets
+        val m = insets.getInsets(WindowInsets.Type.mandatorySystemGestures())
+        val zones = mutableListOf(PhoneMotion.Area(0, 0, m.left, h), PhoneMotion.Area(0, 0, w, m.top),
+            PhoneMotion.Area(w - m.right, 0, w, h), PhoneMotion.Area(0, h - m.bottom, w, h))
+        insets.displayCutout?.boundingRects?.forEach { zones.add(PhoneMotion.Area(it.left, it.top, it.right, it.bottom)) }
+        return guard.frame(w, h, display?.rotation ?: -1, zones, shared?.capturedSize)
+    }
+
+    private fun checkPhone(): Boolean {
+        val guard = motion ?: return true
+        val issue = if (Build.VERSION.SDK_INT >= 30) phoneFrame(guard) else "手机试摆需要安卓 11 及以上"
+        if (issue != null) interrupt(issue)
+        return issue == null
+    }
     private fun span(tablet: Int, phoneDp: Int) = if (phone) (phoneDp * resources.displayMetrics.density).toInt() else px(tablet)
+    private fun barWidth() = if (phone) minOf(span(760, 250), (screen().first * .39).toInt()) else px(760)
+    private fun barHeight() = if (phone) minOf(span(84, 38), (screen().second * .12).toInt()) else px(84)
     override fun stopped() = stop
     override fun why() = reason
+    // Only screen geometry is shared with the on-device Python route planner.
+    fun blockedAreas() = if (!stop && checkPhone()) motion?.blockedAreas().orEmpty() else ""
     override fun touched() = touched
     override fun quiet() = SystemClock.uptimeMillis() - touchedAt
     override fun resume() { touched = false; held = null; sentAt = SystemClock.uptimeMillis() }
@@ -157,7 +202,7 @@ class PlaceService : AccessibilityService(), Hands {
     override fun done() = count
 
     private val gate = Any()
-    private fun touch(why: String) { synchronized(gate) { if (!touched) reason = why; touched = true; touchedAt = SystemClock.uptimeMillis() }; choice?.complete(3) }
+    private fun touch(why: String) { synchronized(gate) { if (!touched && !stop) reason = why; touched = true; touchedAt = SystemClock.uptimeMillis() }; choice?.complete(3) }
     override fun strict(on: Boolean) { strict = on }
 
     @Volatile var always = 0
@@ -173,6 +218,8 @@ class PlaceService : AccessibilityService(), Hands {
     }
 
     private fun send(strokes: List<StrokeDescription>, on: Handler = main): Int {
+        if (stop || !checkPhone()) return -9
+        if (touched) return -1
         val began = SystemClock.uptimeMillis()
         val done = CompletableFuture<Int>()
         val gesture = GestureDescription.Builder().apply { strokes.forEach { addStroke(it) } }.build()
@@ -181,16 +228,34 @@ class PlaceService : AccessibilityService(), Hands {
             val taken = dispatchGesture(gesture, object : GestureResultCallback() {
                 override fun onCompleted(g: GestureDescription?) { done.complete((SystemClock.uptimeMillis() - began).toInt()) }
 
-                override fun onCancelled(g: GestureDescription?) {
-                    touch("系统取消了手势，发出后 ${SystemClock.uptimeMillis() - began} 毫秒，共 ${strokes.size} 笔，${strokes[0].duration} 毫秒，${if (strokes[0].willContinue()) "第一段" else "最后一段"}")
-                    done.complete(-1)
-                }
+                // The callback belongs only to this future. A late one must not touch the next job.
+                override fun onCancelled(g: GestureDescription?) { done.complete(-1) }
             }, on)
-            return if (taken) try { done.get(65, TimeUnit.SECONDS) } catch (e: java.util.concurrent.TimeoutException) { -3 } else -2
+            val limit = if (motion == null) 65000L else minOf(65000L, strokes.maxOf { it.startTime + it.duration } + 2500L)
+            val result = if (taken) try { done.get(limit, TimeUnit.MILLISECONDS) }
+                catch (e: java.util.concurrent.TimeoutException) { -3 } else -2
+            if (stop) return -9
+            if (result == -1) touch("系统取消了手势，发出后 ${SystemClock.uptimeMillis() - began} 毫秒，共 ${strokes.size} 笔，${strokes[0].duration} 毫秒，${if (strokes[0].willContinue()) "第一段" else "最后一段"}")
+            if (motion != null) {
+                if (result == -3) return interrupt("手机手势等待回调超时，请检查最后一件，未完成勿保存")
+                if (result == -2) return interrupt("系统拒绝执行手机手势，请检查无障碍服务")
+                if (!checkPhone()) return -9
+            }
+            return result
         } finally { sentAt = SystemClock.uptimeMillis(); sending = false }
     }
 
-    override fun play(text: String): Int { if (stop) return -9; if (touched) return -1; held = null; return send(text.split(";").map { stroke(it) }) }
+    override fun play(text: String): Int {
+        if (stop) return -9
+        if (touched) return -1
+        held = null
+        val items = text.split(";")
+        motion?.let { guard ->
+            if (!checkPhone()) return -9
+            for (item in items) guard.path(item.trim().split(" ").map { it.toFloat() }, 2)?.let { return interrupt(it) }
+        }
+        return send(items.map { stroke(it) })
+    }
 
     override fun paced(text: String): Int {
         if (Build.VERSION.SDK_INT < 26) return -2
@@ -202,6 +267,11 @@ class PlaceService : AccessibilityService(), Hands {
             val v = one.trim().split(" ").map { it.toFloat() }
             if (v[0] > 0) { SystemClock.sleep(v[0].toLong()); if (stop) return -9; if (touched) return -1 }
             val turn = 4 + 2 * (v[3].toInt() - 1)
+            motion?.let { guard ->
+                if (!checkPhone()) return -9
+                if (turn < 6 || turn + 3 >= v.size) return interrupt("手机分段拖动缺少接续点")
+                guard.path(v, 4)?.let { return interrupt(it) }
+            }
             val lift = Path().apply { moveTo(v[4], v[5]); for (i in 6..turn step 2) lineTo(v[i], v[i + 1]) }
             val carry = Path().apply { moveTo(v[turn], v[turn + 1]); for (i in turn + 2 until v.size - 1 step 2) lineTo(v[i], v[i + 1]) }
             val first = StrokeDescription(lift, 0, v[1].toLong(), true)
@@ -216,6 +286,7 @@ class PlaceService : AccessibilityService(), Hands {
     }
 
     override fun flow(text: String): Int {
+        if (motion != null) return interrupt("手机只支持稳定模式")
         if (Build.VERSION.SDK_INT < 26) return -2
         val began = SystemClock.uptimeMillis()
         held = null; count = 0
@@ -259,9 +330,16 @@ class PlaceService : AccessibilityService(), Hands {
     override fun hold(text: String, more: Boolean): Int {
         if (stop) return -9
         if (touched) return -1
+        val points = motion?.let { guard ->
+            if (!checkPhone()) return -9
+            val v = text.trim().split(" ").map { it.toFloat() }
+            guard.path(v, 2, held != null)?.let { return interrupt(it) }
+            v
+        }
         val next = stroke(text, more)
         val result = send(listOf(next))
         held = if (more && result >= 0) next else null
+        motion?.accepted(points, held != null)
         return result
     }
 
@@ -270,23 +348,28 @@ class PlaceService : AccessibilityService(), Hands {
         val wait = lastShot + SHOT_GAP - SystemClock.uptimeMillis()
         if (wait > 0) SystemClock.sleep(wait)
         lastShot = SystemClock.uptimeMillis()
-        if (stop) return byteArrayOf(97)
-        shared?.let { source ->
+        if (stop || !checkPhone()) return byteArrayOf(97)
+        val bytes = shared?.let { source ->
             val (w, h) = screen()
-            return source.shot(w, h, full)
-        }
-        return take(full)
+            source.shot(w, h, full)
+        } ?: take(full)
+        if (motion != null && bytes.size == 1 && bytes[0].toInt() == 96)
+            interrupt("手机截图宽高与屏幕不一致，请关闭分屏并保持横屏")
+        return if (stop || !checkPhone()) byteArrayOf(97) else bytes
     }
 
     @RequiresApi(30)
     private fun take(full: Boolean): ByteArray {
         val done = CompletableFuture<ByteArray>()
+        val expected = motion
 
         val box = AtomicReference<CompletableFuture<ByteArray>?>(done)
         takeScreenshot(Display.DEFAULT_DISPLAY, pool, object : TakeScreenshotCallback {
             override fun onSuccess(result: ScreenshotResult) {
                 val got = try {
                     result.hardwareBuffer.use { buffer ->
+                        if (expected != null && (buffer.width != expected.width || buffer.height != expected.height))
+                            return@use byteArrayOf(96)
                         val hardware = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)!!
                         val whole = hardware.copy(Bitmap.Config.ARGB_8888, false)
                         hardware.recycle()
@@ -380,7 +463,7 @@ class PlaceService : AccessibilityService(), Hands {
         SystemClock.sleep(80)
     }
 
-    private fun halt() { reason = "点了停止"; stop = true; label?.text = "正在停下…"; pending?.complete(false); choice?.complete(0) }
+    private fun halt() { interrupt("点了停止"); label?.text = "正在停下…" }
     override fun say(text: String) { main.post { label?.text = text } }
 
     @SuppressLint("SetTextI18n")
@@ -418,7 +501,7 @@ class PlaceService : AccessibilityService(), Hands {
         }
 
         val place = WindowManager.LayoutParams(
-            span(760, 250), span(84, 38), WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            barWidth(), barHeight(), WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
             PixelFormat.TRANSLUCENT
@@ -440,7 +523,8 @@ class PlaceService : AccessibilityService(), Hands {
         bar?.let {
             it.setPadding(it.paddingLeft, if (big) 16 else 0, it.paddingRight, if (big) 16 else 0)
             val place = it.layoutParams as WindowManager.LayoutParams
-            place.width = if (big) span(1180, 360) else span(760, 250); place.height = if (big) WindowManager.LayoutParams.WRAP_CONTENT else span(84, 38)
+            place.width = if (big) span(1180, 360) else barWidth()
+            place.height = if (big) WindowManager.LayoutParams.WRAP_CONTENT else barHeight()
             (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(it, place)
         }
     }

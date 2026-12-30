@@ -15,7 +15,8 @@ internal class RunLogs(base: File) {
     private val oldFiles = listOf("report.json", "log.txt")
     private val textFiles = oldFiles + listOf("info.txt", "result.txt", "stock.jsonl")
     private val strips = listOf("tray-before.png", "tray-after.png")
-    private val paths = Regex("""(?:content://|file://|/storage/|/data/|/sdcard/)[^\s"']+""")
+    // Keep JSON escapes, in particular the closing \" of a traceback filename.
+    private val paths = Regex("""(?:content://|file://|/storage/|/data/|/sdcard/)[^\s"'\\]+""")
     private fun time(ms: Long) = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(ms))
     private fun runs() = root.listFiles().orEmpty().filter {
         it.isDirectory && it.name.matches(Regex("""\d{13}"""))

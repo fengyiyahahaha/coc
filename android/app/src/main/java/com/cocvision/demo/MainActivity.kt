@@ -51,7 +51,6 @@ class MainActivity : AppCompatActivity() {
         var inputSize: Int = 1280
         const val CHINA = "com.tencent.tmgp.supercell.clashofclans"
         const val WAIT = 8
-        const val PHONE_READY = false
         const val FAST_READY = true
     }
 
@@ -137,7 +136,7 @@ class MainActivity : AppCompatActivity() {
         binding.skipButton.setOnClickListener { startRecognition("") }
 
         binding.placeButton.setOnClickListener { askAndPlace() }
-        binding.inspectButton.visibility = if (cannot() == null) View.VISIBLE else View.GONE
+        binding.inspectButton.visibility = if (cannot(inspect = true) == null) View.VISIBLE else View.GONE
         binding.shareScreen.visibility = binding.inspectButton.visibility
         binding.inspectButton.setOnClickListener { askAndPlace(inspect = true) }
         binding.reviewButton.setOnClickListener { reviewLayout() }
@@ -572,13 +571,12 @@ class MainActivity : AppCompatActivity() {
         binding.modeHint.text = cannot() ?: ((if (FAST_READY) words else words + getString(R.string.mode_fast_later)) + careful())
     }
 
-    private fun cannot(): String? {
+    private fun cannot(inspect: Boolean = false): String? {
         if (Build.VERSION.SDK_INT < 30) return getString(R.string.old_android)
         val (long, short) = screen()
         return when {
             long < short * 1.39 || long > short * 2.4 -> getString(R.string.wrong_screen, long, short)
-            phone() && !PHONE_READY -> getString(R.string.phone_later)
-            phone() && short < 1000 -> getString(R.string.too_coarse, long, short)
+            phone() && short < (if (inspect) 720 else 1000) -> getString(R.string.too_coarse, long, short)
             else -> null
         }
     }
@@ -597,7 +595,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun askAndPlace(sure: Boolean = false, inspect: Boolean = false) {
         if (expired() || (!inspect && (layoutPath.isEmpty() || !binding.placeButton.isEnabled))) return
-        cannot()?.let { binding.status.text = it; return }
+        cannot(inspect)?.let { binding.status.text = it; return }
         val service = PlaceService.live
         if (service == null) {
             AlertDialog.Builder(this).setTitle(R.string.need_service_title)
@@ -629,7 +627,10 @@ class MainActivity : AppCompatActivity() {
         shareRequest = game to inspect
         try {
             val manager = getSystemService(MediaProjectionManager::class.java)
-            authorize.launch(manager.createScreenCaptureIntent())
+            val request = if (Build.VERSION.SDK_INT >= 34 && phone()) {
+                manager.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+            } else manager.createScreenCaptureIntent()
+            authorize.launch(request)
         } catch (e: Exception) {
             shareRequest = null
             binding.status.text = "系统未提供屏幕共享，未操作游戏"
@@ -663,7 +664,7 @@ class MainActivity : AppCompatActivity() {
                 if (inspect) phone.callAttr("inspect_editor", service, model).toString()
                 else phone.callAttr("run", service, layout, folder, 0, id, mode, model, record?.absolutePath.orEmpty()).toString()
             }
-        }, capture) { text ->
+        }, capture, id) { text ->
             val result = try { JSONObject(text) } catch (e: JSONException) { JSONObject().put("text", text) }
             val detail = result.optString("text").let {
                 if (capture == null) it else it.replace("请在阵眼勾选「MuMu 兼容截图」后重试", "请检查共享范围和游戏画面，未完成勿保存")

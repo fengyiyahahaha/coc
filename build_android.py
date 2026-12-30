@@ -41,8 +41,8 @@ def main():
     parser.add_argument("--check", action="store_true", help="restore and verify resources only")
     parser.add_argument("--offline", action="store_true", help="use the local Gradle dependency cache")
     args = parser.parse_args()
-    if sys.version_info[:2] != (3, 12):
-        raise SystemExit("Use Python 3.12, e.g. py -3.12 build_android.py")
+    if sys.version_info[:2] != (3, 13):
+        raise SystemExit("Use Python 3.13, e.g. py -3.13 build_android.py")
     prepare_files()
     if args.check:
         return

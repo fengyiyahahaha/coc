@@ -56,8 +56,13 @@ class CaptureService : Service() {
     private var reader: ImageReader? = null
     private var worker: HandlerThread? = null
     private val waiting = AtomicReference<CompletableFuture<ByteArray>?>(null)
+    @Volatile var capturedSize: Pair<Int, Int>? = null
+        private set
     private val callback = object : MediaProjection.Callback() {
         override fun onStop() = finish()
+        override fun onCapturedContentResize(width: Int, height: Int) {
+            capturedSize = width to height
+        }
     }
     private var closed = false
     var onLost: (() -> Unit)? = null

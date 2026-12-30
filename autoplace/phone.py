@@ -21,7 +21,7 @@ class Tee:
         except OSError: pass
 
 
-ENGINE_REV = 19
+ENGINE_REV = 23
 
 
 def _panel(result, im, dialog=False):
@@ -45,7 +45,10 @@ def inspect_editor(bridge, model=None):
     if not bridge.ask("只检测。请进入编辑，展开右侧菜单，再点这里", "菜单已展开"):
         return json.dumps({"text": "已取消检测，未操作游戏"})
     size = screen.real(bridge)
-    p = droid.Droid(screen.fit(bridge, size))
+    try:
+        p = droid.Droid(screen.fit(bridge, size, inspect=True))
+    except pad.Unsafe as error:
+        return json.dumps({"text": f"只读 {error}，未操作游戏"}, ensure_ascii=False)
     p.menu_model = model
     result = {}
     try:
@@ -57,12 +60,16 @@ def inspect_editor(bridge, model=None):
             note = "菜单已展开，" + ("移除全部为灰色，场地已清空" if state == "empty" else "移除全部为绿色，建筑在场")
             if only:
                 note += "，只显示城墙已开启"
-    except pad.Stopped:
-        return json.dumps({"text": "已停止检测，未操作游戏"})
+    except (pad.Stopped, pad.Touched):
+        why = (bridge.why() if p.far else "") or "已停止检测"
+        return json.dumps({"text": f"{why}，未操作游戏"}, ensure_ascii=False)
     except pad.Unsafe as error:
         note = str(error)
     if p.menu_note:
         note += " · " + p.menu_note
+    if p.far and p.b.tuned:
+        note += " · " + p.b.metrics()
+        note += " · 短边偏小，仅检测" if size[1] < 1000 else " · 拖放需另测"
     result["text"] = f"只读 {size[0]}×{size[1]} · {note}。未操作游戏"
     return _panel(result, p.last[1])
 
@@ -104,7 +111,8 @@ def run(bridge, layout, folder, slot, game, mode="", model=None, log_dir=None):
                 reason = hand.editor_phase + " · " + reason
             if hand.menu_note and "E11" in reason:
                 reason += "（" + hand.menu_note + "）"
-        more = [getattr(bridge, "stuck", ""), _stuck(bridge, hand) if hand and not getattr(hand, "editor_phase", "") else "",
+        warned = getattr(bridge, "far", False) is True and "未完成勿保存" in reason
+        more = [getattr(bridge, "stuck", ""), _stuck(bridge, hand) if hand and not warned and not getattr(hand, "editor_phase", "") else "",
                 f"开始修之前：{out['修之前']}" if out.get("修之前") else "",
                 f"照白圈补过 {len(done)} 处，没核实（" +
                 "、".join("城墙" if q[0] == "wall" else chinese(q[0]) for q in done) + "）" if done else "",
@@ -113,6 +121,11 @@ def run(bridge, layout, folder, slot, game, mode="", model=None, log_dir=None):
         out["text"] = f"{kind}：{reason}" + "".join("。" + q for q in more if q)
         out["detail"] = traceback.format_exc(); print(out["detail"], flush=True)
     finally:
+        if getattr(bridge, "far", False) is True:
+            out["手机适配"] = bridge.metrics() if bridge.tuned else bridge.unclear
+            out["手机分区"] = bridge.trace
+            if not out["ok"] and bridge.stopped():
+                bridge.trace['中断原因'] = str(bridge.why() or '系统未提供原因')
         if isinstance(sys.stdout, Tee) and sys.stdout is not old:
             sys.stdout.close()
         sys.stdout = old
@@ -130,6 +143,8 @@ def run(bridge, layout, folder, slot, game, mode="", model=None, log_dir=None):
 
 
 def _stuck(bridge, p):
+    if getattr(bridge, "far", False) is True:
+        return "请核对当前画面，未完成勿保存"
     only, menu = getattr(p, "only", False), getattr(p, "opened", False); sure = out = False
     try:
         import place; from droid import Droid, H2, W2; from PIL import Image
@@ -160,7 +175,7 @@ def chinese(name):
     return next((b["name_zh"] for b in L if b["id"] == name), name)
 
 
-UNTOUCHED = "你点了停止，还没动你的阵型"
+UNTOUCHED = "尚未确认摆放位置，未改动阵型"
 
 
 def confirm_location(bridge):
@@ -205,7 +220,11 @@ def _run(bridge, layout, out, game, mode, model=None, log_dir=None):
     p.log_dir = log_dir
     out["目标数量"] = {"建筑": len(B), "城墙": len(W)}
     p.menu_model = model
-    quick = mode == "fast"
+    mobile = getattr(bridge, "far", False) is True
+    quick = mode == "fast" and not mobile
+    if mobile:
+        p.slower()
+        bridge.say("手机稳定模式，正在核对编辑菜单和边距")
     out["模式"] = "快速" if quick else "稳定"
     if out["slot"]:
         _enter(nav.Nav(p, bridge.say), p, bridge, out, game)
@@ -214,6 +233,7 @@ def _run(bridge, layout, out, game, mode, model=None, log_dir=None):
         p.confirmed_menu = False  # No assumption about the wrench until a fresh frame arrives.
     laps.append(["进编辑画面", round(time.time() - t, 1)])
     s, bad, left, odd, own, ring = quick and _fast(bridge, p, L, B, W, out) or _steady(bridge, p, B, W, out)
+    if mobile: bridge.trace['阶段'] = '主阵核对与补摆'
     out.update({"城墙没放好": [list(map(int, c)) for c in bad], "建筑没放上": [list(map(str, q)) for q in left], "建筑没放准": [list(map(str, q)) for q in odd], "摆阵用时": s.spent, "连核对用时": s.total})
     parts = _faults(s, p, L, W, bad, left, odd, ring); kinds = getattr(s, "kinds", {}); short = getattr(s, "wall_short", 0); away = [q for q in left if q[3] == "没放上"]; none = [q for q in left if q[3] != "没放上"]
     spare = {}; owe = Counter(q[0] for q in away) + Counter({n: d for n, d in kinds.items() if d > 0})
@@ -281,6 +301,18 @@ def _finish(s, B, W, out):
 
 def _steady(bridge, p, B, W, out):
     import main, place, view; from build import Shifted; from quick import Again, Quick, Restart
+    if p.far:
+        # A phone gesture can be cancelled after the game consumed it. Never wipe twice.
+        import pad
+        s = Quick(resume=None, p=p)
+        s.slow_eye = True
+        try:
+            main.place_main(s, B, W, False)
+        except (Shifted, view.Lost, place.Miss, pad.Touched) as error:
+            out["laps"] += [list(q) for q in s.laps]
+            out["trouble"] += s.trouble
+            raise pad.Unsafe(f"手机摆放中断，未自动重摆。{error or bridge.why()}，未完成勿保存") from error
+        return _finish(s, B, W, out)
     error = None; tries = slips = 0
     for _ in range(8):
         s = Quick(resume=None, p=p); s.slow_eye = True; s.tired = slips > 0

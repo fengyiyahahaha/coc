@@ -19,8 +19,10 @@ def stock_target(p, px, n, x, y):
     u, v = px(x + offset, y + offset)
     if not (12 < u < 2 * W2 - 12 and 20 < v < 1508):
         return None
-    if p.halved and p.side([(u, v, False)]) is None:
-        return None
+    if p.halved:
+        if getattr(p, 'far', False) is True:
+            if p.b.drop_range([(u, v)]) is None: return None
+        elif p.side([(u, v, False)]) is None: return None
     return u, v
 
 
@@ -34,6 +36,10 @@ def stock_visible(p, point, card):
         u, v = point[0] + shift, point[1]
         x, y = b.point(u, v, (round(card), 1690))
         if split:
+            if getattr(b, "far", False) is True:
+                if not b.landing(u, v, x, y):
+                    return False
+                continue
             expected = b.map_at(u, v)
             if not (b.hand[0] < y < b.hand[1] and b.free(x, y, pad=4)):
                 return False
@@ -240,11 +246,37 @@ def confirm_target(im):
     return (1690, 2 * center) if 526 <= center <= 595 else None
 
 
+def collect_prompt(im):
+    """Only the Chinese 'collect all' title and question may authorize a phone clear."""
+    # 48×6 binary ink densities from the two fixed text lines, cropped to their own bounds.
+    for box, width, height, code in (
+        ((510, 284, 890, 339), 118, 35, 'fd07e21f0ee1fdbd9effffeff9bc07fbfd6bbe7fbffbfbadffffbfffebaf1fffffffeffe'),
+        ((462, 390, 938, 451), 310, 24, '7ef76727d7fbcf07ff517f69ff67f77777f90f67f627f7f9dfc65727f6f86dff73777088'),
+    ):
+        from PIL import Image
+        ink = np.asarray(im.crop(box).convert("L")) < 140
+        y, x = np.where(ink)
+        if not len(x) or abs(np.ptp(x) + 1 - width) > width * .09 or abs(np.ptp(y) + 1 - height) > 4:
+            return False
+        cut = ink[y.min():y.max()+1, x.min():x.max()+1]
+        grid = Image.fromarray(cut.astype(np.uint8)*255).resize((48, 6), Image.Resampling.BOX)
+        bits = int.from_bytes(np.packbits(np.asarray(grid) > 70).tobytes(), 'big')
+        if (bits ^ int(code, 16)).bit_count() > 66:
+            return False
+    left = np.asarray(im.crop((450, 525, 640, 613)), dtype=np.int16)
+    r, g, b = left[:, :, :3].transpose(2, 0, 1)
+    return bool(((r > 180) & (r - g > 25) & (r - b > 75)).mean() > .35)
+
+
 def clear_once(p, im):
     p.editor_phase = "清空前"
     state, only, target = measure_menu(im)
     if target is None or only:
         raise Unsafe("清空前未确认完整菜单，已停手")
+    if getattr(p, "far", False) is True:
+        if state != "empty" and getattr(p, "checked_clear", False) is True:
+            raise Unsafe("手机校准后场地不为空，未再次清空，请核对最后一件")
+        p.checked_clear = True
     if state == "empty":
         p.editor_phase = ""
         return
@@ -262,6 +294,8 @@ def clear_once(p, im):
         if is_empty(prompt):
             break
         target = confirm_target(prompt) if p.state_of(prompt) == "other" else None
+        if target and getattr(p, "far", False) is True and (p.b.mode != "box" or not collect_prompt(prompt)):
+            raise Unsafe("未确认是「收集全部」弹窗，已停止，未点确定")
         if target and seen and abs(target[1] - seen[1]) <= 10:
             p.check()
             p.raw(f'd 0 {target[0]} {target[1]};w 60;u 0', '确定收集全部')
