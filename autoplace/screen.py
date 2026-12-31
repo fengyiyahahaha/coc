@@ -216,10 +216,33 @@ class Phone(Split, Screen):
     def box_at(s, x, y): return (x + s.over / 2 + s.c) * s.k, (y - s.cut / 2) * s.k
     def tip_at(s, x, y): return (x + s.over / 2 + s.c) * s.k, (y - s.cut - s.d) * s.k
     def side_at(s, x, y): return (x + s.l) * s.k, (y - s.cut / 2) * s.k
-    def screens(s):
+    def tip_text_top(s):
+        """Locate the outlined instruction line. Unknown frames retain the full mask."""
+        if not s.on or not s.sure or s.mode != "closed" or s.eye is None:
+            return None
+        left, top, right, bottom = s.tip_box()
+        x, y = int(left), int(top)
+        rgb = np.asarray(s.eye.crop((x, y, int(right), int(bottom))))[:, :, :3]
+        h, w = rgb.shape[:2]
+        white = rgb.min(axis=2) > 210
+        dark = rgb.max(axis=2) < 55
+        rows = np.flatnonzero((white.mean(axis=1) > .035) & (dark.mean(axis=1) > .12))
+        if len(rows) < .28*h or not .30*h <= rows[-1]-rows[0] <= .60*h:
+            return None
+        # A few bright pixels, terrain or an overlaid card are not a text line.
+        ink = white[rows].any(axis=0)
+        if ink.mean() < .52 or not (ink[:w//4].any() and ink[-w//4:].any()):
+            return None
+        edge = y + int(rows[0]) - max(3, int(np.ceil(4*s.k)))
+        return min(top + .22*h, edge) if edge > top else None
+
+    def screens(s, hint_top=None):
         box = lambda at, x0, y0, x1, y1: (*at(x0, y0), *at(x1, y1)); top = (0, 0, .42 * s.w, .13 * s.h) if s.far else box(s.box_at, 0, 0, 1460, 94)
         boxes = [top, box(s.side_at, 0, 800, 270, 1036), box(s.low, -9999, TRAY - 6, 9999, 2400), box(s.tip_at, 1100, 1436, 1700, TRAY), box(s.menu_at, 2100, 0, 3400, 1190) if s.mode == "open" else box(s.key_at, 2590, 806, 3400, 1034)]
         if s.far:
+            if hint_top is not None:
+                left, top, right, bottom = boxes[3]
+                boxes[3] = left, max(top, hint_top), right, bottom
             boxes.extend(s.trace.get('系统避让区', ()))
             boxes.extend(((0, 0, .04*s.w, s.h), (.96*s.w, 0, s.w, s.h)))
         return boxes
@@ -311,13 +334,14 @@ class Phone(Split, Screen):
         if s.on and s.outside(x, y, AWAY) and not (s.hand[0] < Y < s.hand[1] and 8 < X < s.w - 8 and s.free(X, Y)): X, Y = s.blank(x < 1400); return max(8.0, X - lean), Y
         X = max(8.0, X - lean) if lean else X
         return (X, Y) if s.on else (X, max(4.0, min(Y, s.hand[1])))
-    def landing(s, x, y, X, Y):
+    def landing(s, x, y, X, Y, hint_top=None):
         if not s.on or s.outside(x, y, 1.2): return False
         gx, gy = s.map_at(x, y)
         lean = s.lean or 0
+        boxes = s.screens(hint_top)
         return (abs(lean) <= .08*s.w and abs(gx-X-lean) < 2 and abs(gy-Y) < 2
                 and s.hand[0] < Y < s.hand[1] and 8 < X < s.w-8 and 8 < gx < s.w-8
-                and s.free(X, Y, pad=4) and s.free(gx, gy, pad=4))
+                and s.free(X, Y, pad=4, boxes=boxes) and s.free(gx, gy, pad=4, boxes=boxes))
 
     def drop_range(s, pts):
         # A wide phone can have valid rows between its two usual camera positions.

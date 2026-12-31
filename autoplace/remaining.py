@@ -17,9 +17,12 @@ from fill import cells_at
 
 
 TESLA = "hidden_tesla"
+# Long decoration collections can fill more than ten swipes after the last trap.
+MAX_TRAY_SCROLLS = 40
 LABEL = {
     TESLA: "特斯拉电磁塔", "giant": "巨型炸弹", "bomb": "炸弹", "spring": "弹簧陷阱",
     "air": "空中炸弹", "mine": "搜空地雷", "skeleton": "骷髅陷阱", "tornado": "飓风陷阱",
+    "giga": "红桶陷阱",
 }
 # Fixed slots of the original icons.npz, never the user's reordered, learned library.
 TYPES = {12: TESLA, 13: TESLA, 63: "bomb", 64: "spring", 65: "spring", 66: "spring",
@@ -31,6 +34,31 @@ class Card(NamedTuple):
     kind: str
     count: int
     icon: int = -1
+
+
+def item_size(kind):
+    return 2 if kind in (TESLA, "giant", "giga") else 1
+
+
+# The original 74-icon library has no Giga Bomb. These are quantized colour
+# means from 6x6 regions of a supplied level-4 card, not a trainable slot.
+GIGA = np.array([
+    [36,49,51, 56,30,20, 58,31,24, 50,32,23, 50,36,26, 43,48,46],
+    [35,46,46, 57,31,22, 58,32,24, 57,32,24, 52,31,23, 42,46,41],
+    [26,46,50, 36,18,9, 52,28,17, 55,29,19, 50,26,16, 40,40,33],
+    [34,31,22, 23,13,5, 34,28,22, 43,32,25, 47,24,18, 46,39,29],
+    [36,22,5, 20,8,4, 38,30,26, 46,34,31, 39,17,8, 45,31,16],
+    [16,16,20, 20,12,12, 34,14,7, 44,18,8, 40,23,20, 24,28,32],
+], dtype=np.float32).reshape(6, 6, 3)*4
+
+
+def giga_distance(icon):
+    # The original tray can shift horizontally during UI scaling.
+    strip = icon.reshape(6, 12, 106, 3).mean(1)
+    sums = np.pad(strip.cumsum(1), ((0, 0), (1, 0), (0, 0)))
+    x = np.arange(1, 34, 2)[:, None] + 12*np.arange(6)
+    blocks = (sums[:, x+12] - sums[:, x]) / 12
+    return float(np.abs(blocks-GIGA[:, None]).mean((0, 2, 3)).min())
 
 
 def occupied(s, buildings, walls):
@@ -73,12 +101,20 @@ def free_sites(s, n, used):
     """Project both sizes once. Only the actual outer row counts as perimeter."""
     clear = getattr(s, "clear_ground", None)
     rim, inside = deque(), deque()
+    tablet = getattr(s.p, "resume_tablet", False) is True
+    offscreen = set()
     for x, y in positions(n):
         area = cells_at(n, x, y)
         if not used.isdisjoint(area) or (clear is not None and not all(clear[c] for c in area)):
             continue
-        if place.stock_target(s.p, s.px, n, x, y) is None:
+        point = place.stock_target(s.p, s.px, n, x, y)
+        if point is None:
             continue
+        if tablet:
+            b = s.p.b.at
+            lo, hi = place.stock_window(b, *point)
+            if not lo <= b.off <= hi:
+                offscreen.add((x, y))
         (rim if on_rim(n, x, y) else inside).append((x, y))
     if clear is not None and inside:
         # Prefer open ground over a narrow hole under a roof. Small isolated
@@ -91,6 +127,10 @@ def free_sites(s, n, used):
             x, y = spot
             return int(free[x-1:x+n+1, y-1:y+n+1].sum())
         inside = deque(sorted(inside, key=neighbors, reverse=True))
+    if offscreen:
+        # Keep perimeter first, then interior. Within each tier use the
+        # current view first instead of paging past already verified ground.
+        rim, inside = (deque(sorted(q, key=offscreen.__contains__)) for q in (rim, inside))
     return rim, inside
 
 
@@ -234,13 +274,19 @@ def read_tray(s, library, frame):
     for x in tray.cells(im):
         if not 56 <= x <= 1344:
             continue
-        sample = None
+        sample = {}
         if trace is not None:
-            sample = {"x": round(float(x), 1)}
+            sample["x"] = round(float(x), 1)
             samples.append(sample)
-        index = icon_index(library, tray.icon(im, x), sample)
+        icon = tray.icon(im, x)
+        index = icon_index(library, icon, sample)
         if index is not None:
             result.append(Card(float(x), TYPES[index], s.num.read(im, x), index))
+        elif getattr(s, "stock_record", None) and sample["distance"] > 32:
+            distance = giga_distance(icon)
+            if distance < 12 and s.num.read(im, x) == 1:
+                sample.update(result="giga", index=74, distance=round(distance, 2))
+                result.append(Card(float(x), "giga", 1, 74))
     return im, result
 
 
@@ -317,6 +363,25 @@ def after_return(s, library, prior, card):
         im, found = stable(s, library)
         if same_stock(prior, found, getattr(s, "stock_before", None), im):
             return im, found
+    # A returned trap may be floating below the tray with one item still on hold.
+    # Deselect once on verified scenery. Never count that transient loss as a drop.
+    trace = getattr(s, "stock_trace", None)
+    held = [c._replace(count=c.count - 1) if c == card else c for c in prior]
+    short = (same_stock(held, found, getattr(s, "stock_before", None), im) if card.count > 1
+             else not any(c.kind == card.kind and c.icon == card.icon for c in found))
+    if (short and getattr(s, "stock_record", None) and trace and trace.get("已发撤回")
+            and s.holding is None and getattr(s.p, "at", None) is None):
+        p = s.p
+        p.check()
+        frame = p.half()
+        if p.state_of(frame) != "closed" or not p.stayed(frame, s.G):
+            raise pad.Unsafe("撤回后画面改变，请核对最后一件")
+        p.check()
+        place.deselect(p)
+        trace["撤回后取消选中"] = True
+        im, found = stable(s, library)
+        if same_stock(prior, found, s.stock_before, im):
+            return im, found
     counts = [c.count for c in found if c.icon == card.icon and c.kind == card.kind]
     if not counts:
         why = f"未再认出原卡，原有 {card.count} 件"
@@ -353,7 +418,16 @@ def arrange(s, buildings, walls, report):
     limit = library.have[TESLA] - teslas
     placed = report["已放"]
     blocked, skipped = set(), set()
-    scrolls = card_misses = 0
+    record = getattr(s, "stock_record", None)
+    if record:
+        import resume_stock
+        data = record[1]
+        blocked.update((item_size(k), x, y) for k, x, y in data["rejected"])
+        if report.get("续摆"):
+            # Main targets are reserved, but a missing target is not a consumed Tesla.
+            # The live tray, not a planned tile or a town-hall count, supplies every drag.
+            limit = library.have[TESLA] - sum(k == TESLA for k, _, _ in data["confirmed"])
+    scrolls = still = card_misses = 0
     rim_misses = Counter()
     inner_misses = Counter()
     p = s.p
@@ -375,7 +449,8 @@ def arrange(s, buildings, walls, report):
             time.sleep(.15)
         else:
             raise pad.Unsafe("地图定位不清，请核对主阵")
-        s.clear_ground, _ = audit.untouched(frame, s.base, s.G, s.Gb, stock=True)
+        s.clear_ground, _ = audit.untouched(frame, s.base, s.G, s.Gb, stock=True,
+                                            resumed=bool(record and report.get("续摆")))
     p.tell("计算四周与内部空地")
     sites = {n: free_sites(s, n, used) for n in (1, 2)}
     report["候选空位"] = {f"{n}×{n}": {"四周": len(a), "内部": len(b)}
@@ -389,15 +464,18 @@ def arrange(s, buildings, walls, report):
     im, found = stable(s, library)
     for turn in range(128):
         p.check()
-        options = sorted(found, key=lambda c: (c.kind != TESLA, c.kind != "giant", c.x))
+        options = sorted(found, key=lambda c: (c.kind != TESLA, item_size(c.kind) != 2, c.x))
         for card in options:
             kind = card.kind
             if kind in skipped or kind == TESLA and limit <= 0:
                 continue
             if not card.count:
                 report["未核实"] = True
+                unread = report.setdefault("数量不清", [])
+                if LABEL[kind] not in unread:
+                    unread.append(LABEL[kind])
                 continue
-            n = 2 if kind in (TESLA, "giant") else 1
+            n = item_size(kind)
             # If both corners and sides are rejected, try inside instead of
             # spending the entire retry budget on the perimeter.
             spot = vacancy(s, n, used, blocked, sites[n], rim_misses[n] >= 8)
@@ -406,18 +484,27 @@ def arrange(s, buildings, walls, report):
             skipped.add(kind)
             report["放不下"].append(LABEL[kind])
         else:
-            if len(tray.cells(im)) < 8:
+            # Process the page just read before testing the bound. One missed
+            # swipe is not proof of the end, especially on a busy emulator.
+            if len(tray.cells(im)) < 8 or still >= 2:
+                report["仓库末端"] = "短栏" if still < 2 else "连续两次不动"
+                if scrolls:
+                    p.check()
+                    p.tell("仓库复核结束，返回开头")
+                    tray.home(p)
                 return
+            if scrolls >= MAX_TRAY_SCROLLS:
+                report["未核实"] = True
+                report["仓库末端"] = "翻页上限"
+                return
+            p.tell(f"复核仓库 · 第 {scrolls + 1} 次翻页 · 本轮已放 {len(placed)} 件")
             strip = (0, 775, 1400, 900)
             old = np.asarray(im.crop(strip), dtype=np.int16)
             tray.scroll(p, -1480)
             im, found = stable(s, library)
             scrolls += 1
-            if np.abs(old - np.asarray(im.crop(strip))).mean() < 1.5:
-                return
-            if scrolls >= 10:
-                report["未核实"] = True
-                return
+            report["仓库翻页"] = scrolls
+            still = still + 1 if np.abs(old - np.asarray(im.crop(strip))).mean() < 1.5 else 0
             continue
 
         def source(frame):
@@ -445,18 +532,22 @@ def arrange(s, buildings, walls, report):
         }
         s.stock_trace, s.stock_before, s.stock_after = trace, im, None
         try:
+            if record:
+                resume_stock.progress(s, (kind, x, y), "prepare")
             status = s.put(kind, n, x, y, source=source)
             trace["动作"] = status
             if status == "ok":
                 place.deselect(p)
                 im, found = stable(s, library, card, found)
                 trace["核对"] = "已减少一件"
-            elif status in ("栏已变", "落点不可达"):
+            elif status in ("栏已变", "落点不可达", "空地被挡"):
                 im, found = stable(s, library)
                 trace["核对"] = "未抓取"
             else:
                 im, found = after_return(s, library, found, card)
                 trace["核对"] = "撤回后库存一致"
+            if record:
+                resume_stock.progress(s, (kind, x, y), status)
         except Exception as error:
             trace["中断"] = str(error) or type(error).__name__
             raise
@@ -472,6 +563,10 @@ def arrange(s, buildings, walls, report):
         if status != "ok":
             blocked.add((n, x, y))
             report.setdefault("落点重试", []).append((kind, x, y, status))
+            if status == "空地被挡" or (status == "落点不可达" and getattr(p, 'resume_tablet', False) is True):
+                # A newly visible roof is not a failed drag. Retire that tile and
+                # keep the retry budget for actual preview or gesture failures.
+                continue
             if edge:
                 rim_misses[n] += 1
             else:
@@ -479,7 +574,7 @@ def arrange(s, buildings, walls, report):
             if inner_misses[n] >= 8 or (rim_misses[n] >= 12 and not sites[n][1]):
                 raise pad.Unsafe(f"{LABEL[kind]}连续未能确认{zone}落点（{status}），请核对地图")
             continue
-        card_misses = 0
+        still = card_misses = 0
         inner_misses[n] = 0
         if edge:
             rim_misses[n] = 0
@@ -491,17 +586,29 @@ def arrange(s, buildings, walls, report):
     raise pad.Unsafe("补摆达到操作上限，请检查仓库")
 
 
-def offer(bridge, s, buildings, walls, report):
+def offer(bridge, s, buildings, walls, report, *, manual=False):
     """The explicit response is never taken from a previous dialog or a debug default."""
     state = report["补摆"] = {"已放": [], "放不下": []}
     try:
         s.p.check()
-        answer = bridge.confirmRemaining()
+        answer = bridge.confirmResume() if manual else bridge.confirmRemaining()
         if answer != 2:
             state["结果"] = "跳过" if answer == 1 else "取消"
             return "未补摆，请自行核对陷阱和电磁塔。"
-        state["结果"] = "已确认"
+    except (pad.Touched, pad.Stopped, pad.Unsafe) as error:
+        state.update(结果="已停止", 原因=str(error) or "操作已中断")
+        return "补摆已停止，未完成勿保存。"
+    return execute(s, buildings, walls, report, manual=manual)
+
+
+def execute(s, buildings, walls, report, *, manual):
+    """Both entry points have already obtained fresh, explicit consent."""
+    state = report["补摆"] = {"已放": [], "放不下": [], "结果": "已确认", "续摆": manual}
+    try:
         s.p.check()
+        if manual and report.get("续摆入口") == "主阵差额人工确认":
+            import resume_stock
+            resume_stock.compare(s, s.stock_record[1], report)
         arrange(s, buildings, walls, state)
         state["结果"] = ("部分" if state["放不下"] or state.get("未核实")
                        else "完成" if state["已放"] else "未发现")
@@ -517,11 +624,15 @@ def offer(bridge, s, buildings, walls, report):
         notes.append("补摆停止，" + state["原因"] + "。")
     elif state["放不下"]:
         notes.append("未找到合适空地，剩余" + "、".join(state["放不下"]) + "请手动摆放。")
-    elif not total:
-        notes = ["未读到可补摆的物品，请检查仓库。"]
-    if state.get("未核实"):
-        notes.append("部分库存未能核实。")
+    elif not total and not state.get("未核实"):
+        notes = ["本轮未找到可补摆的陷阱或电塔，未放置新物品。"]
+    if state.get("数量不清"):
+        notes.append("数量不清，已跳过" + "、".join(state["数量不清"]) + "。")
+    if state.get("仓库末端") == "翻页上限":
+        notes.append(f"仓库翻了 {state['仓库翻页']} 次仍未到末尾，请检查后面的卡片。")
     state["明细"] = {LABEL[k]: v for k, v in counts.items()}
     if state.get("原因"):
         return "".join(notes) + "未完成勿保存，可在阵眼首页导出日志。"
+    if state["结果"] == "部分":
+        return "".join(notes) + "请核对仓库，未完成勿保存。"
     return "".join(notes) + "请核对仓库和落点后自行保存。"

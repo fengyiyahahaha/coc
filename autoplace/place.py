@@ -22,11 +22,77 @@ def stock_target(p, px, n, x, y):
     if p.halved:
         if getattr(p, 'far', False) is True:
             if p.b.drop_range([(u, v)]) is None: return None
+        elif getattr(p, 'resume_tablet', False) is True:
+            if stock_window(p.b.at, u, v) is None: return None
         elif p.side([(u, v, False)]) is None: return None
     return u, v
 
 
-def stock_visible(p, point, card):
+def bottom_tip(n, x, y):
+    return n == 2 and (x, y) == (GRID_SIZE-n, GRID_SIZE-n)
+
+
+def tip_target(b, px, n, x, y, *, hint_top=None):
+    """A held preview only, at the phone's measured lower camera stop."""
+    if not b.far or not b.on or '下沿实测' not in b.trace or not bottom_tip(n, x, y):
+        return None
+    d = n / 2 + off(n)
+    u, v = px(x+d, y+d)
+    left, top, right, _ = b.tip_box()
+    if not left <= b.map_at(u, v)[0] <= right or (v-b.floor)*b.m < top-8:
+        return None
+    # Move the finger towards the tile centre, never the building. Keep the
+    # ordinary 8 px exclusions. A pinned camera needs no room to pan past the stop.
+    for lift in (.1, .2, .3, .4):
+        point = px(x+d-lift, y+d-lift)
+        lo, hi = b.need([(*point, False)], hint_top=hint_top)
+        if max(lo, b.ceil) + 2 <= b.floor <= hi:
+            return point, (max(lo, b.ceil), hi)
+    return None
+
+
+def stock_window(b, u, v):
+    """Camera offsets that show the drop with the same 70-unit margin as Split.aim."""
+    lo = max(b.ceil, v + 70 - b.hand[1] / b.m)
+    hi = min(b.floor, v - 70 - b.hand[0] / b.m)
+    left, top, right, _ = b.tip_box()
+    x = (u - 1400) * b.m + b.cx
+    if left - 10 < x < right + 10:
+        lo = max(lo, v - (top - 8) / b.m)
+    return (lo, hi) if lo <= hi else None
+
+
+def aim_stock(p, point, trace):
+    if getattr(p, 'resume_tablet', False) is not True:
+        p.aim(point)
+        return True
+    p.check()
+    b = p.b.at
+    b.ensure()
+    span = stock_window(b, *point)
+    if span is None:
+        return False
+    lo, hi = span
+    start = b.off
+    if not lo <= start <= hi:
+        margin = min(25, (hi - lo) / 3)
+        # A recovered draft can stop before the previous camera endpoint.
+        # Stop as soon as the tile is visible, before picking up any item.
+        result = b.go(min(max(start, lo + margin), hi - margin), ok=span, stock=True)
+        b.check(result)
+        p.check()
+        p.last = (0., None)
+        if result == 0:
+            if start < lo:
+                b.floor = min(b.floor, b.off)
+            else:
+                b.ceil = max(b.ceil, b.off)
+    if trace is not None:
+        trace["续摆取景"] = [round(float(i), 1) for i in (lo, hi, start, b.off)]
+    return lo <= b.off <= hi
+
+
+def stock_visible(p, point, card, *, hint_top=None):
     """Check the real map transform, including the short Android settling motion."""
     b = getattr(p, "b", None)
     split = p.halved is True
@@ -37,7 +103,7 @@ def stock_visible(p, point, card):
         x, y = b.point(u, v, (round(card), 1690))
         if split:
             if getattr(b, "far", False) is True:
-                if not b.landing(u, v, x, y):
+                if not b.landing(u, v, x, y, hint_top):
                     return False
                 continue
             expected = b.map_at(u, v)
@@ -155,6 +221,7 @@ def ready(p, phase, *, opened=False, cleared=False):
         im = p.half()
         dark = blank_reason(im)
         if dark:
+            print(f"  {phase} 第 {i+1} 帧：{dark}，等待新画面", flush=True)
             reason = dark
             p.menu_note = ""
             last, repeats = None, 0
@@ -176,6 +243,8 @@ def ready(p, phase, *, opened=False, cleared=False):
         repeats = repeats + 1 if state is not None and state == last else 1
         last = state
         if state is not None and repeats >= 2:
+            if i >= 2 and repeats == 2:
+                print(f"  {phase} 第 {i+1} 帧连续确认 {state[0]}", flush=True)
             if model is not None and state[0] != "closed":
                 vote, p.menu_note = editor_vote(im, model)
                 if vote is not None and vote != button:

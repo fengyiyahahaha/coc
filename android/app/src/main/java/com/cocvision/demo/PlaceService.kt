@@ -65,6 +65,7 @@ interface Hands {
 
     fun choose(text: String, left: String, right: String): Int
     fun confirmRemaining(): Int
+    fun confirmResume(): Int
 
     fun mark(text: String)
 
@@ -414,6 +415,9 @@ class PlaceService : AccessibilityService(), Hands {
 
     override fun confirmRemaining(): Int =
         promptChoice("是否摆放剩余建筑\n仅补陷阱和特斯拉电磁塔", "跳过", "确定")
+
+    override fun confirmResume(): Int =
+        promptChoice("主阵有差异，请核对。只续摆陷阱和电塔，保留现有建筑。", "先停下", "续摆")
 
     private fun promptChoice(text: String, left: String, right: String): Int {
         if (stop) return 0

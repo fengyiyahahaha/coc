@@ -21,7 +21,7 @@ class Tee:
         except OSError: pass
 
 
-ENGINE_REV = 24
+ENGINE_REV = 27
 
 
 def _panel(result, im, dialog=False):
@@ -74,7 +74,12 @@ def inspect_editor(bridge, model=None):
     return _panel(result, p.last[1])
 
 
-def run(bridge, layout, folder, slot, game, mode="", model=None, log_dir=None):
+def resume_remaining(bridge, folder, game, log_dir=None):
+    """Separate Android entry point. Never supply a layout, a slot or a placement mode."""
+    return run(bridge, None, folder, 0, game, log_dir=log_dir, stock_only=True)
+
+
+def run(bridge, layout, folder, slot, game, mode="", model=None, log_dir=None, *, stock_only=False):
     failed_frame = None
     dialog = False
     os.makedirs(folder, exist_ok=True)
@@ -90,7 +95,19 @@ def run(bridge, layout, folder, slot, game, mode="", model=None, log_dir=None):
     try:
         import screen
         # The app always passes slot 0. Let the user enter the editor first.
-        if not int(slot) and not confirm_location(bridge):
+        if stock_only:
+            import resume_stock
+            out["模式"] = "续摆"
+            if layout or int(slot) or mode:
+                raise ValueError("续摆不能指定阵型或清空模式")
+            record = resume_stock.load(folder, game)
+            if bridge.ask("请回原编辑位，显示全部建筑、收起扳手。只续摆陷阱和电塔，不清空", "确认续摆"):
+                bridge.strict(True)
+                bridge = screen.fit(bridge)
+                resume_stock.run(bridge, record, out, log_dir)
+            else:
+                out["text"] = "已取消续摆，保留当前进度。"
+        elif not int(slot) and not confirm_location(bridge):
             out["text"] = UNTOUCHED
         else:
             if not int(slot):
@@ -98,7 +115,7 @@ def run(bridge, layout, folder, slot, game, mode="", model=None, log_dir=None):
             bridge = screen.fit(bridge)
             if not mode:
                 mode = "fast" if os.environ.get("COC_FAST") == "1" or os.path.exists(os.path.join(folder, "fast")) else "steady"
-            _run(bridge, layout, out, game, mode, model, log_dir)
+            _run(bridge, layout, out, game, mode, model, log_dir, folder)
     except Exception as e:
         import pad
         kind = {pad.Stopped: "停下了", pad.Unsafe: "停下了"}.get(type(e), "没摆成"); done = out.get("补过") or []
@@ -112,13 +129,17 @@ def run(bridge, layout, folder, slot, game, mode="", model=None, log_dir=None):
             if hand.menu_note and "E11" in reason:
                 reason += "（" + hand.menu_note + "）"
         warned = getattr(bridge, "far", False) is True and "未完成勿保存" in reason
-        more = [getattr(bridge, "stuck", ""), _stuck(bridge, hand) if hand and not warned and not getattr(hand, "editor_phase", "") else "",
+        more = [getattr(bridge, "stuck", ""), _stuck(bridge, hand) if hand and not stock_only and not warned and not getattr(hand, "editor_phase", "") else "",
                 f"开始修之前：{out['修之前']}" if out.get("修之前") else "",
                 f"照白圈补过 {len(done)} 处，没核实（" +
                 "、".join("城墙" if q[0] == "wall" else chinese(q[0]) for q in done) + "）" if done else "",
                 "中途离开过编辑画面" if getattr(h := out.pop("手", None), "away", False)
                 or getattr(h, "gone", False) else ""]
         out["text"] = f"{kind}：{reason}" + "".join("。" + q for q in more if q)
+        if stock_only:
+            out["text"] = "续摆停止，" + (reason or "操作被中断") + "。未完成勿保存。"
+        elif out.get("可续摆"):
+            out["text"] += "。核对后可回首页续摆陷阱和电塔。"
         out["detail"] = traceback.format_exc(); print(out["detail"], flush=True)
     finally:
         if getattr(bridge, "far", False) is True:
@@ -212,7 +233,7 @@ def _enter(n, p, bridge, out, game):
 
 
 CHINA = "com.tencent.tmgp.supercell.clashofclans"
-def _run(bridge, layout, out, game, mode, model=None, log_dir=None):
+def _run(bridge, layout, out, game, mode, model=None, log_dir=None, folder=None):
     bridge.say("准备中"); import droid, main, nav, pad, view, place; view.begin()
     with open(layout, encoding="utf-8") as file:
         L = json.load(file)
@@ -232,6 +253,10 @@ def _run(bridge, layout, out, game, mode, model=None, log_dir=None):
     else:
         p.confirmed_menu = False  # No assumption about the wrench until a fresh frame arrives.
     laps.append(["进编辑画面", round(time.time() - t, 1)])
+    if folder:
+        import resume_stock
+        p.stock_path = resume_stock.reset(folder)
+        p.game = game
     s, bad, left, odd, own, ring = quick and _fast(bridge, p, L, B, W, out) or _steady(bridge, p, B, W, out)
     if mobile: bridge.trace['阶段'] = '主阵核对与补摆'
     out.update({"城墙没放好": [list(map(int, c)) for c in bad], "建筑没放上": [list(map(str, q)) for q in left], "建筑没放准": [list(map(str, q)) for q in odd], "摆阵用时": s.spent, "连核对用时": s.total})
@@ -241,6 +266,9 @@ def _run(bridge, layout, out, game, mode, model=None, log_dir=None):
         k = "城墙" if n.startswith("wall") else chinese(n); q -= owe.get(n, 0)
         if q > 0: spare[k] = spare.get(k, 0) + q
     if s.unknown and not none: spare["图标没见过的"] = s.unknown
+    tip = getattr(s, 'lower_preview', None)
+    if mobile and tip and any(tuple(item[1:3]) == tip for item in left):
+        parts.append(f"请核对最下角 ({tip[0]},{tip[1]})")
     lost = _lost(p)
     if lost:
         parts.append("已离开编辑画面，请先检查当前阵型")
@@ -250,15 +278,24 @@ def _run(bridge, layout, out, game, mode, model=None, log_dir=None):
     if spare.get("城墙") and short > 0: spare["城墙"] -= short; spare = {k: v for k, v in spare.items() if v > 0}
     where = _stuck(bridge, p) if parts else ""
     extra = "本轮未补摆，请先核对主阵，未完成勿保存。"
-    if not lost and (not W or s.wall_have >= len(W)) and can_offer(s, p, bad, left, odd, ring):
+    normal = not lost and (not W or s.wall_have >= len(W)) and can_offer(s, p, bad, left, odd, ring)
+    manual = (not normal and out.get("可续摆") and not (bad or odd or ring)
+              and not (p.hit() or bridge.stopped() or getattr(p, "gone", False) or getattr(p, "away", False)))
+    if not lost and (normal or manual):
         import remaining
-        extra = remaining.offer(bridge, s, B, W, out)
+        if manual:
+            out["续摆入口"] = "主阵差额人工确认"
+            extra = remaining.offer(bridge, s, B, W, out, manual=True)
+        else:
+            extra = remaining.offer(bridge, s, B, W, out)
         tesla = chinese("hidden_tesla")
         count = out["补摆"].get("明细", {}).get(tesla, 0)
         if count and tesla in spare:
             spare[tesla] -= count
             if spare[tesla] <= 0:
                 del spare[tesla]
+    if out.get("可续摆") and out.get("补摆", {}).get("结果") not in ("完成", "未发现"):
+        extra += "可回首页点「续摆陷阱和电塔」。"
     out["栏里还剩"] = spare; more = "、".join(f"{k} {q}" for k, q in spare.items())
     out["ok"] = not parts and out.get("补摆", {}).get("结果") not in ("已停止", "部分", "取消")
     out["text"] = (where + "。" if where else "") + ("主阵摆放结束，尚未保存。" + own if not parts else "主阵待核对，" + "，".join(parts) + "。") + extra + (f"另请检查仓库：{more}。" if more else "")
@@ -289,7 +326,15 @@ def _faults(s, p, L, W, bad, left, odd, ring):
 def _finish(s, B, W, out):
     """Once the main placement returns, never go back into wipe/retry or wall-only mode."""
     import remaining
-    left = remaining.check_main(s, B, W)
+    left = None
+    try:
+        left = remaining.check_main(s, B, W)
+    finally:
+        if isinstance(getattr(s.p, "stock_path", None), str):
+            import resume_stock
+            missing = "仓库核对中断" if left is None else "、".join(
+                f"{chinese(k)} {n}" for k, n in Counter(q[0] for q in left).items())
+            resume_stock.checkpoint(s, B, W, out, missing)
     s.lap("核对仓库")
     s.total = round(time.time() - s.t0, 1)
     out["laps"] += [list(q) for q in s.laps]

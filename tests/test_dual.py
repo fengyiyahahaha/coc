@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "autoplace"))
 import droid
@@ -44,6 +44,219 @@ def active():
     b.shut = lambda im: True
     b.ceil, b.floor = -1e9, 1e9
     return b
+
+
+class LowerCorner(unittest.TestCase):
+    """Reproduce a real 3168 x 1440 pan trace. Frames and touch sink are local."""
+    def setUp(self):
+        host = Bridge()
+        host.zones = '0 0 3168 54'
+        host.hold = Mock(return_value=1)
+        b = screen.fit(host, (3168, 1440))
+        b.bounds()
+        b.mode = 'closed'
+        b.on = b.tuned = b.sure = True
+        b.cx, b.m, b.lean = 1620.55, 26.08/A, 0.
+        b.off = 760 - 654.29/b.m
+        b.ceil, b.floor = -1e9, 1e9
+        b.world = {}
+        b.eye = Image.new('RGB', (b.w, b.h))
+        b.shut = lambda im: True
+        dual.system_areas(b)
+        b.keep(b.eye, 2)
+        steps = iter([(2.36,333.11), (-6.72,-418.56), (-6.68,-389.24), (-4.49,.09), (-2.19,.07)])
+        def pan(move, push, first, across=0.):
+            dx, dy = next(steps)
+            b.requested = move
+            b.cx += dx
+            b.off -= dy/b.m
+            b.keep(b.eye, 2)
+            return 1
+        b.shift_by = pan
+        dual.scan(b)
+        b.stuck_low()
+        self.addCleanup(b.join)
+        s = quick.Quick(resume=None, p=droid.Droid(b))
+        s.G = view.fixed_view(1400., TOP, A)
+        self.tip = dict(type='hidden_tesla', tx=42, ty=42)
+        self.other = dict(type='hidden_tesla', tx=34, ty=38)
+        self.card = (320, 12, 'hidden_tesla', 2)
+        self.b, self.s = b, s
+        self.empty = Image.new('RGB', (1400, 920), (90,90,90))
+        s.first = {}
+        s.p.guard = Mock()
+        s.t.read = Mock(return_value=[self.card])
+        s.num.read = Mock(return_value=2)
+
+    def frame(self, at=42, red=False):
+        im = self.empty.copy()
+        draw = ImageDraw.Draw(im)
+        def pos(dx, dy):
+            return tuple(round(i/2) for i in self.s.px(at+1+dx, at+1+dy))
+        draw.polygon([pos(-1,-1), pos(1,-1), pos(1,1), pos(-1,1)],
+                     (220,5,5) if red else (10,160,30))
+        for dx, dy in ((0,1.54),(1.54,0),(-1.54,0),(0,-1.54)):
+            x, y = pos(dx, dy)
+            draw.rectangle((x-4,y-3,x+4,y+3), (25,240,20))
+        return im
+
+    def test_tip_requires_measured_limit_and_safe_window(self):
+        b, s = self.b, self.s
+        release = quick.drop(s.G, 0, 2, 42, 42)[1][-1]
+        self.assertIsNone(b.drop_range([release]))
+        s.halves([self.tip, self.other], [(37,42)])
+        self.assertEqual(b.trace['下半图落点已核对'], 3)
+        trace = b.trace['下尖角单独预览']
+        self.assertAlmostEqual(trace['原松手纵坐标'], 1063.87, places=1)
+        self.assertAlmostEqual(trace['计划松手纵坐标'], 1048.22, places=1)
+        self.assertLess(trace['计划松手纵坐标'], b.tip_box()[1]-8)
+        self.assertEqual(s.lower_preview, (42,42))
+        b.trace['系统避让区'].append((1500,1035,1750,1100))
+        s.halves([self.tip], [])
+        self.assertNotIn('计划松手纵坐标', b.trace['下尖角单独预览'])
+        s.p.half = Mock(return_value=self.empty)
+        self.assertFalse(s.preview_tip(self.tip, self.card))
+        b.trace['系统避让区'].pop()
+        del b.trace['下沿实测']
+        self.assertIsNone(quick.P.tip_target(b, s.px, 2, 42, 42))
+        b.b.hold.assert_not_called()
+
+    def test_tip_rechecks_icon_and_live_camera_before_touch(self):
+        b, s = self.b, self.s
+        s.halves([self.tip], [])
+        b.off -= 19
+        def reach(off, ok, *, stock):
+            self.assertTrue(stock)
+            self.assertEqual(off, b.floor)
+            b.off = off
+            return 1
+        b.go = Mock(side_effect=reach)
+        s.p.half = Mock(return_value=self.empty)
+        s.num.read.return_value = 1
+        self.assertFalse(s.preview_tip(self.tip, self.card))
+        b.go.assert_called_once()
+        self.assertEqual(b.trace['下尖角单独预览']['结果'], '栏已变')
+        s.num.read.return_value = 2
+        b.mode = 'open'
+        self.assertFalse(s.preview_tip(self.tip, self.card))
+        b.b.hold.assert_not_called()
+
+    def tight_corner(self):
+        # A second run at the same resolution. The camera stopped ten pixels
+        # earlier, with a different zoom and a subpixel grid correction.
+        s, b = self.s, self.b
+        b.cx, b.m = 1546., 25.33/A
+        b.off = b.floor = LOW - (b.tip_box()[1]-10.4)/b.m
+        s.G = view.fixed_view(1399.4, TOP+.6, A)
+        draw = ImageDraw.Draw(b.eye)
+        for x in range(1340, 1830, 11):
+            draw.rectangle((x,1078,x+6,1108), 'white')
+        s.halves([self.tip, self.other], [(37,42)])
+        return b.trace['下尖角单独预览']
+
+    @patch('time.sleep')
+    def test_tight_tip_only_uses_measured_line_for_this_preview(self, sleep):
+        s, b = self.s, self.b
+        boxes = b.screens()
+        trace = self.tight_corner()
+        self.assertIsNone(quick.P.tip_target(b, s.px, 2, 42, 42))
+        self.assertAlmostEqual(trace['计划松手纵坐标'], 1062.4, places=1)
+        s.p.half = Mock(side_effect=[self.empty, self.frame(), self.frame()])
+        self.assertTrue(s.preview_tip(self.tip, self.card))
+        self.assertLess(trace['实测松手纵坐标']+8, trace['实测文字保护线'])
+        self.assertEqual(b.screens(), boxes)
+        self.assertEqual(len(trace['预览']), 2)
+        self.assertIsNone(b.drop_range([tuple(trace['拖动目标'])]))
+
+    def test_tip_remeasures_and_respects_real_obstructions(self):
+        s, b = self.s, self.b
+        trace = self.tight_corner()
+        s.p.half = Mock(return_value=self.empty)
+        b.trace['系统避让区'].append((1500,1035,1750,1100))
+        self.assertFalse(s.preview_tip(self.tip, self.card))
+        self.assertEqual(trace['结果'], '落点不可达')
+        b.trace['系统避让区'].pop()
+        b.eye = Image.new('RGB', b.eye.size)
+        self.assertFalse(s.preview_tip(self.tip, self.card))
+        self.assertEqual(trace['结果'], '提示文字未确认')
+        b.b.hold.assert_not_called()
+
+    def test_missed_tip_must_not_abort_or_enter_batch(self):
+        s, b = self.s, self.b
+        s.leg, s.walls_out, s.strip = 0, False, None
+        s.lap = Mock()
+        s.p.many = Mock()
+        s.moved = Mock(return_value=False)
+        s.still = Mock(return_value=[])
+        s.quick_buildings([])
+        trace = self.tight_corner()
+        b.eye = Image.new('RGB', b.eye.size)
+        s.p.half = Mock(return_value=self.empty)
+        s.leg = 1
+        s.still.side_effect = [[self.card], [self.card], []]
+        s.quick_buildings([self.tip, self.other])
+        self.assertEqual(trace['结果'], '提示文字未确认')
+        self.assertEqual(s.todo, [self.tip])
+        self.assertEqual(s.placed['hidden_tesla'], [self.other])
+        s.p.many.assert_called_once()
+        self.assertEqual(s.p.many.call_args.args[0], [quick.drop(s.G, 640, 2, 34, 38)])
+        b.b.hold.assert_not_called()
+
+    def test_stationary_limit_can_defer_but_never_swallow_cancel(self):
+        s, b = self.s, self.b
+        trace = self.tight_corner()
+        b.off -= 35
+        b.stay = Mock(return_value=True)
+        b.shift_by = Mock(return_value=1)
+        self.assertFalse(s.preview_tip(self.tip, self.card))
+        self.assertEqual(trace['结果'], '已到镜头下限')
+        b.shift_by.return_value = -9
+        with self.assertRaises(pad.Stopped):
+            s.preview_tip(self.tip, self.card)
+        b.b.hold.assert_not_called()
+
+    @patch('time.sleep')
+    def test_bad_or_single_preview_returns_to_tray(self, sleep):
+        s, b = self.s, self.b
+        for frame, reason in [(self.frame(red=True), '红'), (self.frame(41), '预览偏移'),
+                              (self.frame(), '没看准')]:
+            with self.subTest(reason=reason):
+                s.halves([self.tip], [])
+                s.p.half = Mock(side_effect=[self.empty, frame, frame if reason == '预览偏移' else self.empty]
+                                 + [self.empty]*4)
+                self.assertFalse(s.preview_tip(self.tip, self.card))
+                trace = b.trace['下尖角单独预览']
+                self.assertEqual(trace['结果'], reason)
+                self.assertTrue(trace['已发撤回'])
+                path, held = b.b.hold.call_args.args
+                self.assertFalse(held)
+                self.assertGreater(float(path.split()[-1]), b.tray_top())
+
+    @patch('time.sleep')
+    def test_tip_not_batched_or_counted_twice(self, sleep):
+        s, b = self.s, self.b
+        for ok in (True, False):
+            with self.subTest(confirmed=ok):
+                s.halves([self.tip, self.other], [])
+                s.leg, s.walls_out, s.strip = 0, False, None
+                s.lap = Mock()
+                s.p.many = Mock()
+                s.moved = Mock(return_value=False)
+                s.still = Mock(return_value=[])
+                s.quick_buildings([])
+                s.leg = 1
+                s.still.side_effect = [[self.card], [(320,12,'hidden_tesla',1 if ok else 2)], []]
+                s.p.half = Mock(side_effect=[self.empty, self.frame(red=not ok), self.frame()])
+                s.quick_buildings([self.tip, self.other])
+                self.assertEqual(s.placed['hidden_tesla'], [self.tip, self.other] if ok else [self.other])
+                self.assertEqual(s.todo, [] if ok else [self.tip])
+                self.assertEqual(s.p.many.call_args.args[0], [quick.drop(s.G, 640, 2, 34, 38)])
+                s.p.many.assert_called_once()
+                if ok:
+                    path, held = b.b.hold.call_args.args
+                    self.assertFalse(held)
+                    self.assertAlmostEqual(float(path.split()[-1]), 1048.2, places=1)
+                    self.assertEqual(len(b.trace['下尖角单独预览']['预览']), 2)
 
 
 class Camera(unittest.TestCase):

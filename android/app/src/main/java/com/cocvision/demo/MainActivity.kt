@@ -74,7 +74,8 @@ class MainActivity : AppCompatActivity() {
             if (entry == null) notifyLog("记录不存在，请重新选择") else exportLog(entry, attachTray, uri)
         }
     }
-    private var shareRequest: Pair<Intent, Boolean>? = null
+    private enum class Task(val title: String) { PLACE("摆阵"), INSPECT("编辑画面检测"), RESUME("续摆") }
+    private var shareRequest: Pair<Intent, Task>? = null
     private val authorize = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val request = shareRequest ?: return@registerForActivityResult
         val grant = result.data
@@ -138,7 +139,8 @@ class MainActivity : AppCompatActivity() {
         binding.placeButton.setOnClickListener { askAndPlace() }
         binding.inspectButton.visibility = if (cannot(inspect = true) == null) View.VISIBLE else View.GONE
         binding.shareScreen.visibility = binding.inspectButton.visibility
-        binding.inspectButton.setOnClickListener { askAndPlace(inspect = true) }
+        binding.inspectButton.setOnClickListener { askAndPlace(task = Task.INSPECT) }
+        binding.resumeButton.setOnClickListener { askAndPlace(task = Task.RESUME) }
         binding.reviewButton.setOnClickListener { reviewLayout() }
         binding.slotButton.isClickable = false
         binding.modeFast.isEnabled = FAST_READY && cannot() == null && !phone()
@@ -593,9 +595,15 @@ class MainActivity : AppCompatActivity() {
         return (if (phone()) getString(R.string.phone_screen) else if (long != 2800 || short != 1840) getString(R.string.other_screen) else "") + (if (short < 1500) getString(R.string.low_screen) else "")
     }
 
-    private fun askAndPlace(sure: Boolean = false, inspect: Boolean = false) {
-        if (expired() || (!inspect && (layoutPath.isEmpty() || !binding.placeButton.isEnabled))) return
+    private fun askAndPlace(sure: Boolean = false, task: Task = Task.PLACE) {
+        if (busy || expired() || (task == Task.PLACE && (layoutPath.isEmpty() || !binding.placeButton.isEnabled))) return
+        val inspect = task == Task.INSPECT
         cannot(inspect)?.let { binding.status.text = it; return }
+        if (task == Task.RESUME && !File(filesDir, "place/stock-resume.json").isFile) {
+            AlertDialog.Builder(this).setTitle(R.string.resume_stock)
+                .setMessage(R.string.resume_missing).setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
         val service = PlaceService.live
         if (service == null) {
             AlertDialog.Builder(this).setTitle(R.string.need_service_title)
@@ -606,7 +614,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (service.working) { binding.status.setText(R.string.place_busy); return }
 
-        if (!inspect && counted < 90 && !sure) {
+        if (task == Task.PLACE && counted < 90 && !sure) {
             AlertDialog.Builder(this).setTitle(R.string.few_title).setMessage(getString(R.string.few, counted))
                 .setPositiveButton(R.string.few_go) { _, _ -> askAndPlace(sure = true) }.setNegativeButton(R.string.cancel, null).show()
             return
@@ -615,16 +623,16 @@ class MainActivity : AppCompatActivity() {
             .mapNotNull { (name, id) -> packageManager.getLaunchIntentForPackage(id)?.let { getString(name) to it } }
         when (games.size) {
             0 -> binding.status.setText(R.string.no_game)
-            1 -> place(games[0].second, inspect)
+            1 -> place(games[0].second, task)
             else -> AlertDialog.Builder(this).setTitle(R.string.which_game)
-                .setItems(games.map { it.first }.toTypedArray()) { _, i -> place(games[i].second, inspect) }.show()
+                .setItems(games.map { it.first }.toTypedArray()) { _, i -> place(games[i].second, task) }.show()
         }
     }
 
-    private fun place(game: Intent, inspect: Boolean) {
+    private fun place(game: Intent, task: Task) {
         if (shareRequest != null) return
-        if (!binding.shareScreen.isChecked) return startPlacement(game, inspect, null)
-        shareRequest = game to inspect
+        if (!binding.shareScreen.isChecked) return startPlacement(game, task, null)
+        shareRequest = game to task
         try {
             val manager = getSystemService(MediaProjectionManager::class.java)
             val request = if (Build.VERSION.SDK_INT >= 34 && phone()) {
@@ -637,9 +645,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startPlacement(game: Intent, inspect: Boolean, capture: CaptureService?) {
+    private fun startPlacement(game: Intent, task: Task, capture: CaptureService?) {
         val service = PlaceService.live
-        if (service == null || busy || (!inspect && layoutPath.isEmpty())) {
+        if (service == null || busy || (task == Task.PLACE && layoutPath.isEmpty())) {
             capture?.finish()
             binding.status.text = "请检查无障碍服务和识别结果后重试"
             return
@@ -647,22 +655,25 @@ class MainActivity : AppCompatActivity() {
         val folder = File(filesDir, "place").absolutePath
         val layout = layoutPath; val id = game.`package` ?: game.component?.packageName ?: ""; val mode = mode()
         val source = if (capture == null) "无障碍" else "兼容截图"
-        val speed = if (inspect) "只读" else if (mode == "fast") "快速" else "稳定"
+        val speed = if (task != Task.PLACE) task.title else if (mode == "fast") "快速" else "稳定"
         val region = if (id == CHINA) "国服" else "国际服"
         val info = logInfo() + "\n$source · $speed · $region"
         var record: File? = null
         val started = service.start({
-            record = logs.begin(if (inspect) "编辑画面检测" else "摆阵", info)
+            record = logs.begin(task.title, info)
             if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
 
             val phone = Python.getInstance().getModule("autoplace.phone")
             check(phone.get("ENGINE_REV")?.toString() == BuildConfig.VERSION_CODE.toString()) {
                 "应用与摆阵组件版本不一致，请完全退出阵型识别后重开"
             }
-            withModel("editor.onnx") { session ->
-                val model = MenuModel(session)
-                if (inspect) phone.callAttr("inspect_editor", service, model).toString()
-                else phone.callAttr("run", service, layout, folder, 0, id, mode, model, record?.absolutePath.orEmpty()).toString()
+            val logDir = record?.absolutePath.orEmpty()
+            when (task) {
+                Task.RESUME -> phone.callAttr("resume_remaining", service, folder, id, logDir).toString()
+                Task.INSPECT -> withModel("editor.onnx") { phone.callAttr("inspect_editor", service, MenuModel(it)).toString() }
+                Task.PLACE -> withModel("editor.onnx") {
+                    phone.callAttr("run", service, layout, folder, 0, id, mode, MenuModel(it), logDir).toString()
+                }
             }
         }, capture, id) { text ->
             val result = try { JSONObject(text) } catch (e: JSONException) { JSONObject().put("text", text) }
@@ -732,6 +743,7 @@ class MainActivity : AppCompatActivity() {
         binding.progress.visibility = if (busy) View.VISIBLE else View.GONE
         binding.pickButton.isEnabled = !busy
         binding.inspectButton.isEnabled = !busy
+        binding.resumeButton.isEnabled = !busy
         binding.shareScreen.isEnabled = !busy
         binding.sampleButton.isEnabled = !busy
         binding.confirmButton.isEnabled = !busy

@@ -192,6 +192,7 @@ class Quick(Builder):
             if s.p.far: s.p.b.trace['阶段'] = name + '建筑'
             s.p.tell(f'{name}：摆建筑，{len(b)} 座'); s.quick_buildings(b)
     def halves(s, B, W):
+        s.lower_preview = None
         out = ([], [], []), ([], [], []); row = abs(s.px(1, 0)[1] - s.px(0, 0)[1])
         for b in B:
             n = building_size(b['type'])
@@ -219,6 +220,22 @@ class Quick(Builder):
         for x, y, n in targets:
             release = drop(s.G, 0, n, x, y)[1][-1]
             if camera.drop_range([release]) is None:
+                if P.bottom_tip(n, x, y):
+                    # Never put this target in an unchecked batch. Even a fully
+                    # obscured corner must not cancel the other 450 placements.
+                    s.lower_preview = (x, y)
+                    trace = camera.trace['下尖角单独预览'] = {
+                        '目标': [int(x), int(y), int(n)],
+                        '原松手纵坐标': round(float((release[1]-camera.floor)*camera.m), 2),
+                        '避让区上沿': round(float(camera.tip_box()[1]), 2)}
+                    candidate = P.tip_target(camera, s.px, n, x, y)
+                    if candidate is None:
+                        candidate = P.tip_target(camera, s.px, n, x, y, hint_top=camera.tip_text_top())
+                    if candidate is not None:
+                        trace['计划松手纵坐标'] = round(float((candidate[0][1]-camera.floor)*camera.m), 2)
+                    else:
+                        trace['预检'] = '暂不可达，取件前复核'
+                    continue
                 camera.trace['下半图受阻目标'] = [int(x), int(y), int(n)]
                 raise view.Lost(f'下半图 ({x},{y}) 的 {n}×{n} 落点被遮挡，尚未摆放，请缩小地图后重试')
         camera.trace['下半图落点已核对'] = len(targets)
@@ -309,9 +326,24 @@ class Quick(Builder):
         while n < len(c) and c[n][1] >= 0 and c[n][2] not in ('?', '其他') and not todo.get(c[n][2]): n += 1
         n -= 1
         kinds = sum(map(bool, todo.values())); rounds = lambda see: -(-kinds // see); return min(n, 7) if 0 < n < len(c) - 1 and rounds(len(c) - 1 - n) - rounds(len(c) - 1) >= 2 else 0
+    def preview_tip(s, target, card):
+        x, k, name, q = card
+        s.first.setdefault(k, (name, q or 1))
+        def source(im):
+            for u, _, kind, _ in s.t.read(im):
+                if kind == name and abs(u-x) < 3 and (s.num.read(im, u) or 1) == (q or 1):
+                    return 2*u
+            return None
+        trace = s.p.b.trace['下尖角单独预览']
+        trace['建筑'] = name
+        result = s._put_stock(name, building_size(name), target['tx'], target['ty'], source, tip=trace)
+        trace['结果'] = result
+        return result == 'ok'
     def quick_buildings(s, B):
         todo = collections.defaultdict(list)
         if s.leg: B = B + s.todo
+        tip = next((b for b in B if (b['tx'], b['ty']) == getattr(s, 'lower_preview', None)), None) if s.leg else None
+        deferred = []
         for b in sorted(B, key=lambda b: b['tx'] + b['ty']): todo[b['type']].append(b)
         if not s.leg: s.first = {}; s.odd = []; s.odd_mixed = False; s.back = collections.Counter(); s.placed = collections.defaultdict(list)
         spare = {}; redone = set(); s.at_start = True; placed = s.placed; quiet = 0; who = []; s.rest = {}; was = getattr(s, 'strip', None); expect = {k: 0 for k, n in enumerate(s.t.names) if n.startswith('wall')} if s.walls_out else None
@@ -327,6 +359,20 @@ class Quick(Builder):
                     s.unsure = [*s.unsure, *(b['type'] for _, b in who)]
                 who = []
                 if s.moved() and not s.p.hit(): raise Again('摆建筑的时候地图被拖动了，前面的都偏了')
+                if tip is not None:
+                    card = next((a for a in c if a[1] >= 0 and a[2] == tip['type'] and 60 < a[0] < 1330), None)
+                    if card is not None:
+                        name = tip['type']
+                        if s.preview_tip(tip, card):
+                            placed[name].append(tip)
+                        else:
+                            deferred.append(tip)
+                            s.trouble.append(f"下尖角 ({tip['tx']},{tip['ty']}) 未确认，需手动核对")
+                        todo[name].remove(tip)
+                        tip = None
+                        was = s.strip
+                        expect = None
+                        continue
                 jump = s.blocked(c, todo)
                 if jump:
                     for i, (x, k, n, q) in enumerate(c):
@@ -372,7 +418,7 @@ class Quick(Builder):
             except pad.Touched: pass
             spare = {}; was = expect = None; quiet = 0; who = []; whole = False; s.at_start = True
         if s.last_leg and any(todo.values()) and strange and not s.new_look: s.trouble.append('有建筑没放上，栏里又有不认识的图标：可能升级或换了皮肤，跑一次 python autoplace/learn.py --save')
-        s.lap(f'建筑 {sum(map(len, placed.values()))} 座'); s.placed = placed; s.todo = [b for v in todo.values() for b in v]
+        s.lap(f'建筑 {sum(map(len, placed.values()))} 座'); s.placed = placed; s.todo = deferred + [b for v in todo.values() for b in v]
     new_look = (); unknown = 0
     def know_walls(s, c):
         known = sum(q or 1 for _, _, n, q in c if n.startswith('wall')); first = not hasattr(s, 'wall_have')

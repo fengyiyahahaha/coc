@@ -179,10 +179,10 @@ def record_pan(s, path):
     return row
 
 
-def unblocked(s, pts, lo, hi, below):
+def unblocked(s, pts, lo, hi, below, hint_top=None):
     """Subtract camera positions placing a target or finger beneath a fixed control."""
     options = [(lo, hi)]
-    boxes = s.screens()
+    boxes = s.screens(hint_top) if hint_top is not None else s.screens()
     for x, y, start in pts:
         X = (x-1400)*s.m + s.cx
         finger = X if start else X - (s.lean or 0)

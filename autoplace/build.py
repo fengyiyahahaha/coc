@@ -4,10 +4,79 @@ from PIL import Image
 sys.path.insert(0, __import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..'))
 import pad, view, place as P, edges, tray, digits, audit
 from coc_vision.schema import building_size
+from fill import cells_at
 HERE = os.path.dirname(os.path.abspath(__file__)); RUN = pad.RUN; os.makedirs(RUN, exist_ok=True)
 
 class Shifted(Exception):
     pass
+
+
+def spring_plate(grid, tx, ty, before, frame, sample):
+    """Look inside the one-cell plate, excluding the four green arrows outside it."""
+    axis = np.linspace(.03, .97, 15)
+    u, v = np.meshgrid(axis, axis)
+    x, y = (np.rint(z / 2).astype(int) for z in grid.tile_to_pixel(tx + u, ty + v))
+    if x.min() < 0 or y.min() < 0 or x.max() >= frame.width or y.max() >= 760:
+        return False
+    get = lambda im: np.asarray(im)[y, x, :3].astype(np.int16)
+    rgb, old = get(frame), get(before)
+    r, g, b = rgb.transpose(2, 0, 1)
+    changed = np.abs(rgb - old).mean(-1) >= 24
+    danger = ((r > g + 60) & (r > b + 45) & changed).sum()
+    core = rgb[3:-3, 3:-3].mean(-1)
+    change = changed[3:-3, 3:-3].mean()
+    contrast = np.percentile(core, 90) - np.percentile(core, 10)
+    if sample is not None:
+        sample.update(底座变化=round(float(change), 3), 明暗差=round(float(contrast), 1),
+                      新红点=int(danger))
+    # A cue without a newly visible, textured platform is not a placement.
+    return danger == 0 and change >= .45 and contrast >= 32
+
+
+def trap_rim(camera, grid, tx, ty, before, sample, *, mine=False):
+    """Recover a thin placement outline from the native frame before resampling."""
+    cx, cy = camera.map_at(*grid.tile_to_pixel(tx + .5, ty + .5))
+    rx = abs(camera.map_at(*grid.tile_to_pixel(tx + 1, ty))[0] - cx)
+    ry = abs(camera.map_at(*grid.tile_to_pixel(tx + 1, ty + 1))[1] - cy)
+    if not (6 < ry < rx < 120):
+        return None
+    x0, y0 = int(cx - 1.6 * rx), int(cy - 1.7 * ry)
+    box = x0, y0, int(cx + 1.6 * rx), int(cy + 1.7 * ry)
+    if x0 < 0 or y0 < 0 or box[2] > before.width or box[3] > before.height:
+        return None
+    def pixels(frame):
+        return np.asarray(frame.crop(box), dtype=np.int16)[:, :, :3]
+    rgb = pixels(camera.eye)
+    changed = np.abs(rgb - pixels(before)).mean(-1) > 30
+    r, g, b = rgb.transpose(2, 0, 1)
+    y, x = np.indices(r.shape)
+    u, v = (x + x0 - cx) / rx, (y + y0 - cy) / ry
+    radius = np.abs(u) + np.abs(v)
+    rim = changed & (radius > .48) & (radius < 1.30)
+    danger = changed & (radius < 1.30) if mine else rim
+    red = int((danger & (r > g + 90) & (r > b + 90) & (g < 96)).sum())
+    green = int((rim & (g > r + 55) & (g > b + 45) & (r < 95)).sum())
+    arrows = changed & (radius >= 1.30) & (radius < 2.82) & (g > 185) & (b < 150) & (g > r + 25)
+    weakest = min(int((arrows & (u*i > .45) & (v*j > .42)).sum())
+                  for i in (-1, 1) for j in (-1, 1))
+    sample.update(原图绿边=green, 原图红边=red, 最少箭头像素=weakest)
+    if red:
+        return False
+    if mine:
+        # An 8th-level mine has a gold base. Test the raw, newly exposed
+        # outline and a changed textured centre, not its orange wood colour.
+        core = radius < .60
+        luma = rgb[core].mean(-1)
+        contrast = float(np.percentile(luma, 90) - np.percentile(luma, 10))
+        change = float(changed[core].mean())
+        sample.update(原图底座变化=round(change, 3), 原图明暗差=round(contrast, 1))
+        if green < max(6, .025 * rx * ry) or change < .5 or contrast < 32:
+            return None
+    if green >= 2 and weakest >= max(6, .10 * rx * ry):
+        return True
+    return None
+
+
 def runs(cells):
     left = set(cells); out = []
     while left:
@@ -89,27 +158,78 @@ class Builder:
             try: P.move(s.p, s.holding, P.OUTSIDE, wiggle=2); s.p.raw('u 0', '出错，拿到外面松手')
             except OSError: pass
             s.holding = None
-    def _put_stock(s, name, n, tx, ty, source):
+    def _put_stock(s, name, n, tx, ty, source, *, tip=None):
         """A tray item may only be released on its verified tile or back in the tray."""
         p = s.p
-        point = P.stock_target(p, s.px, n, tx, ty)
-        if point is None:
-            return '落点不可达'
-        p.aim(point)
+        trace = tip if tip is not None else getattr(s, 'stock_trace', None)
+        hint_top = None
+        if tip is None:
+            point = P.stock_target(p, s.px, n, tx, ty)
+            if point is None or not P.aim_stock(p, point, trace):
+                return '落点不可达'
+        else:
+            p.check()
+            b = p.b
+            b.ensure()
+            target = P.tip_target(b, s.px, n, tx, ty)
+            span = target[1] if target else (b.floor-2, b.floor+6)
+            if not span[0] <= b.off <= span[1]:
+                result = b.go(b.floor, ok=span, stock=True)
+                b.check(result)
+                p.last = (0., None)
+                if result == 0:
+                    return '已到镜头下限'
+            p.check()
         before = p.half()
+        if tip is not None:
+            if not b.sure or b.mode != 'closed':
+                return '落点不可达'
+            if target is None:
+                # Measure again in the pickup frame. A preflight frame never
+                # permits an actual gesture through an unverified text band.
+                hint_top = b.tip_text_top()
+                if hint_top is None:
+                    return '提示文字未确认'
+                tip['实测文字保护线'] = round(float(hint_top), 2)
+            target = P.tip_target(b, s.px, n, tx, ty, hint_top=hint_top)
+            if target is None or not target[1][0] <= b.off <= target[1][1]:
+                return '落点不可达'
+            point = target[0]
+            tip['实测松手纵坐标'] = round(float(b.map_at(*point)[1]), 2)
         x = source(before)
         if x is None or not 112 <= x <= 2688:
             return '栏已变'
-        if not P.stock_visible(p, point, x):
+        if not P.stock_visible(p, point, x, hint_top=hint_top):
             return '落点不可达'
         ruler = P.Ruler(s.G, n)
         clear = getattr(s, 'clear_ground', None)
         spring = (name == 'spring' and n == 1 and clear is not None and bool(clear[tx, ty])
                   and (tx, ty) not in getattr(s, 'taken', ()))
-        trace = getattr(s, 'stock_trace', None)
         if trace is not None:
             trace['拖动目标'] = [round(float(v), 1) for v in point]
             trace['预览'] = []
+        # A stitched map may still contain empty background outside the previous view.
+        # Recheck this cell after the pan and before committing a drag.
+        plate = (spring and getattr(s, 'stock_record', None) and trace is not None
+                 and trace.get('图标') in (64, 65, 66) and hasattr(s, 'base'))
+        mine = (name == 'mine' and n == 1 and trace is not None and trace.get('图标') == 70
+                and getattr(s, 'stock_record', None) and hasattr(s, 'base')
+                and clear is not None and clear[tx, ty] and (tx, ty) not in getattr(s, 'taken', ()))
+        native = None
+        if plate or mine or getattr(p, 'resume_tablet', False) is True:
+            import resume_stock
+            fresh = audit.untouched(before, s.base, s.G, s.Gb, stock=True, resumed=True)[0]
+            if not all(fresh[cell] and resume_stock.visible(s, cell)
+                       for cell in cells_at(n, tx, ty)):
+                if trace is not None:
+                    trace['预检'] = '平移后空地未确认'
+                return '空地被挡'
+            if trace is not None:
+                trace['预检'] = '平移后空地已确认'
+            if (plate or mine) and p.halved and isinstance(getattr(p.b, 'eye', None), Image.Image):
+                native = p.b.eye
+            elif mine and not p.halved:
+                native = p.shot()
         s.stats['抓放'] += 1
         p.touch(f'd 0 {x:.0f} {tray.Y};w 60', f'抓 {name} {tx},{ty}')
         s.holding = (x, tray.Y)
@@ -119,7 +239,7 @@ class Builder:
             p.raw(f'w 25;m 0 {x:.1f} 1440;w 150;m 0 {u:.1f} {v:.1f};w 80', '挪')
             s.holding = point
             previous = None
-            faint = 0
+            faint = masked = 0
             corrected = False
             for attempt in range(6):
                 if attempt:
@@ -133,15 +253,15 @@ class Builder:
                     trace['预览'].append(sample)
                 if not (score >= .24 and score - runner >= .08) or ruler.tie:
                     previous = None
-                    faint = 0
+                    faint = masked = 0
                     continue
                 if (a, b) != (tx, ty):
-                    faint = 0
+                    faint = masked = 0
                     if previous != (a, b):
                         previous = a, b
                         continue
                     dx, dy = tx - a, ty - b
-                    if corrected or max(abs(dx), abs(dy)) > 1:
+                    if tip is not None or corrected or max(abs(dx), abs(dy)) > 1:
                         return '预览偏移'
                     q = P.stock_target(p, s.px, n, tx + dx, ty + dy)
                     if q is None or not P.stock_visible(p, q, x):
@@ -158,10 +278,19 @@ class Builder:
                 if trace is not None:
                     sample.update(green=round(green, 3) if green == green else None,
                                   red=round(red, 3) if red == red else None)
-                if red > .24:
+                rim = None
+                if native is not None and (mine or green < .08):
+                    if p.halved:
+                        camera = p.b
+                    else:
+                        # On a full-board tablet shot() is already in grid pixels.
+                        from types import SimpleNamespace
+                        camera = SimpleNamespace(eye=p.shot(), map_at=lambda x, y: (x, y))
+                    rim = trap_rim(camera, s.G, tx, ty, native, sample, mine=mine)
+                if red > .24 or rim is False:
                     return '红'
                 if red <= .24 and green >= .08:
-                    faint = 0
+                    faint = masked = 0
                     if previous != (tx, ty):
                         previous = tx, ty
                         continue
@@ -172,13 +301,29 @@ class Builder:
                     weak = (spring and not corrected and score >= .80 and red == 0
                             and 1 / 80 <= green < .08)
                     faint = faint + 1 if weak else 0
+                    # Some platforms cover both sampled edges entirely. Require a verified
+                    # empty tile, the actual plate and four newly visible, unique arrows.
+                    covered = (plate and not corrected and red == 0 and 0 <= green < .08
+                               and (score >= .85 or (score >= .50 and rim is True))
+                               and spring_plate(s.G, tx, ty, before, im, sample))
+                    outlined = (mine and not corrected and red == 0 and 0 <= green < .08
+                                and score >= .80 and rim is True)
+                    masked = masked + 1 if covered or outlined else 0
                     if trace is not None:
                         sample['弹簧连续帧'] = faint
-                    if faint < 3:
+                        if plate:
+                            sample['底座连续帧'] = masked
+                        if mine:
+                            sample['地雷连续帧'] = masked
+                    if max(faint, masked) < 3:
                         continue
                 p.check()
                 if trace is not None:
-                    trace['落点依据'] = '弹簧空地与四向箭头连续三帧' if faint else '绿色占地连续两帧'
+                    trace['落点依据'] = ('地雷原图绿边、底座与四向箭头连续三帧' if mine and masked else
+                                     '弹簧空地、底座与四向箭头连续三帧' if masked else
+                                     '弹簧空地与四向箭头连续三帧' if faint else '绿色占地连续两帧')
+                if tip is not None and (not p.b.sure or not P.stock_visible(p, point, x, hint_top=hint_top)):
+                    return '落点不可达'
                 p.raw('w 30;u 0', '放')
                 s.holding = None
                 time.sleep(.08)

@@ -22,8 +22,9 @@ class Split:
     def outside(s, x, y, by=1.0):
         p, q = (x - 1400) / A, (y - TOP) / (.75 * A); u, v = (p + q) / 2, (q - p) / 2; return min(u, v) < -by or max(u, v) > 44 + by
     def back(s, X, Y): return (X - s.cx) / s.m + 1400, Y / s.m + s.off
-    def free(s, X, Y, pad=14):
-        return all(not (x0 - pad < X < x1 + pad and y0 - pad < Y < y1 + pad) for x0, y0, x1, y1 in s.screens())
+    def free(s, X, Y, pad=14, *, boxes=None):
+        if boxes is None: boxes = s.screens()
+        return all(not (x0 - pad < X < x1 + pad and y0 - pad < Y < y1 + pad) for x0, y0, x1, y1 in boxes)
     def blank(s, left, move=0.0, across=0.0):
         if s.far:
             import dual
@@ -290,7 +291,7 @@ class Split:
             if last is not None and np.abs(now - last).max() < 6: break
             last = now
         s.dirty = False; return 1
-    def go(s, off, first=False, ok=None):
+    def go(s, off, first=False, ok=None, *, stock=False):
         ok = ok or (off - 40, off + 40); step = .8 * (s.hand[1] - s.hand[0])
         if s.far: step = .29*s.h
         if s.dirty and not first:
@@ -306,19 +307,24 @@ class Split:
             if s.far: move = s.requested
             went = (was - s.off) * s.m; short = (abs(move) - abs(went)) if went * move >= 0 else abs(move)
             threshold = .045*s.h if s.far and first else 90
-            stuck = stuck + 1 if abs(went) < 5 and abs(move) > threshold else 0
+            stuck = stuck + 1 if abs(went) < 5 and (stock or abs(move) > threshold) else 0
             if stuck == 2 and not ok[0] <= s.off <= ok[1]:
+                # A verified stop before pickup can defer this item. Never
+                # absorb registration failures, interrupted gestures or a menu.
+                if (stock and (not s.far or '下沿实测' in s.trace)
+                        and s.sure and s.shut(s.eye) and s.stay() is True):
+                    return 0
                 import view
                 error = view.PanLimit if s.far and first else view.Lost
                 raise error(f'地图拖不动了：要 {off:.0f}，停在 {s.off:.0f}')
             if abs(went) >= 5 or abs(move) <= 90: s.eaten = min(70.0, max(0.0, short if abs(went) >= 5 else s.eaten + 30))
         raise s.lost(f'地图挪不到位：要 {off:.0f}，停在 {s.off:.0f}')
-    def need(s, pts):
-        R = [r for r in (s.fit(pts, False), s.fit(pts, True)) if r[0] <= r[1]]
+    def need(s, pts, *, hint_top=None):
+        R = [r for r in (s.fit(pts, False, hint_top), s.fit(pts, True, hint_top)) if r[0] <= r[1]]
         for off in (s.off, *s.ends()):
             for a, b in R:
                 if a <= off <= b: return a, b
-        return R[0] if R else s.fit(pts, True)
+        return R[0] if R else s.fit(pts, True, hint_top)
     def sees(s, x, y): a, b = s.rows(s.band); return a + 4 * A < y < b - 2 * A
     def presses(s, x, y):
         a, b = s.need([(x, y, True)]); return max(a, s.ceil) <= min(b, s.floor)
@@ -330,7 +336,7 @@ class Split:
     def turn(s, k):
         s.ensure(); off = s.ends()[k]
         if abs(s.off - off) > PARK: s.check(s.go(off, ok=(off - PARK, off + PARK)))
-    def fit(s, pts, below):
+    def fit(s, pts, below, hint_top=None):
         lo, hi = s.ceil - 6, s.floor + 6; a, b = s.hand; Q, K = s.menu_box(), s.save_box()
         for x, y, start in pts:
             X = (x - 1400) * s.m + s.cx; top, low = a, b
@@ -338,6 +344,7 @@ class Split:
                 finger = X - (s.lean or 0)
                 if min(X, finger) < .43 * s.w: top = max(top, .13 * s.h + 8)
                 x0, y0, x1, _ = s.tip_box()
+                if hint_top is not None: y0 = max(y0, hint_top)
                 if min(X, finger) < x1+10 and max(X, finger) > x0-10: low = min(low, y0-8)
             if start:
                 top = max(a, (.13 * s.h + 8) if s.far and X < .43 * s.w else .06 * s.h)
@@ -346,7 +353,7 @@ class Split:
             lo, hi = max(lo, y - low / s.m), min(hi, y - top / s.m)
         if s.far and lo <= hi:
             import dual
-            return dual.unblocked(s, pts, lo, hi, below)
+            return dual.unblocked(s, pts, lo, hi, below, hint_top)
         return lo, hi
     def reach(s, lo, hi):
         s.ensure()

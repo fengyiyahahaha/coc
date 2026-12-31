@@ -99,6 +99,124 @@ class Spring(unittest.TestCase):
         self.assertEqual(len(self.s.stock_trace["预览"]), 3)
 
 
+    def plate_frames(self):
+        s = self.s
+        s.stock_record, s.stock_trace = (None, {}), {"图标": 65}
+        s.base, s.Gb = self.p.half(), s.G
+        before = s.base.copy()
+        drag = before.copy()
+        for dx, dy in ((1.04, 0), (-1.04, 0), (0, 1.04), (0, -1.04)):
+            x, y = [round(float(v) / 2) for v in s.G.tile_to_pixel(.5+dx, 27.5+dy)]
+            drag.paste((65, 235, 35), (x-4, y-3, x+5, y+4))
+        x, y = [round(float(v) / 2) for v in s.G.tile_to_pixel(.5, 27.5)]
+        self.p.half = lambda: drag if s.holding else before
+        return before, drag, x, y
+
+    def test_plate_with_occluded_edges_needs_occupied_center(self):
+        _, drag, x, y = self.plate_frames()
+        put = lambda: self.s.put("spring", 1, 0, 27, source=lambda im: 144.)
+        self.assertEqual(put(), "没看准")  # arrows, no platform
+        drag.paste((35, 32, 20), (x-6, y-5, x+6, y+5))
+        self.assertEqual(put(), "没看准")  # flat shadow
+        drag.paste((185, 161, 94), (x-6, y-5, x+6, y))
+        self.assertEqual(place.Ruler(self.s.G, 1).color(drag, 0, 27), (0., 0.))
+        self.assertEqual(put(), "ok")
+        self.assertEqual(len(self.s.stock_trace["预览"]), 3)
+        self.assertIn("底座", self.s.stock_trace["落点依据"])
+
+    def test_plate_blocks_red_unknown_icon_and_new_obstacle(self):
+        before, drag, x, y = self.plate_frames()
+        put = lambda: self.s.put("spring", 1, 0, 27, source=lambda im: 144.)
+        drag.paste((35, 32, 20), (x-6, y-5, x+6, y+5))
+        drag.paste((222, 59, 16), (x-6, y-5, x+6, y))
+        self.assertEqual(put(), "没看准")
+        drag.paste((185, 161, 94), (x-6, y-5, x+6, y))
+        self.s.stock_trace["图标"] = 68
+        self.assertEqual(put(), "没看准")
+        self.s.stock_trace["图标"] = 65
+        before.paste((40, 50, 40), (x-8, y-6, x+8, y+6))
+        self.p.touch.reset_mock()
+        self.assertEqual(put(), "空地被挡")
+        self.p.touch.assert_not_called()
+
+    def test_resume_grass_shift_rejects_roofs_and_dark_scenery(self):
+        g = self.s.G
+        empty = Image.new("RGB", (1400, 920), (174, 159, 92))
+        now = Image.new("RGB", empty.size, (157, 149, 102))
+        for i, color in enumerate(((55, 50, 24), (90, 90, 90), (197, 133, 94))):
+            x, y = [round(float(v)/2) for v in g.tile_to_pixel(10.5+i*5, 20.5)]
+            now.paste(color, (x-6, y-4, x+6, y+4))
+        clear, _ = build.audit.untouched(now, empty, g, g, stock=True, resumed=True)
+        self.assertTrue(clear[28, 28])
+        self.assertFalse(any(clear[i, 20] for i in (10, 15, 20)))
+
+    def test_plate_streak_resets_if_a_frame_loses_one_arrow(self):
+        _, drag, x, y = self.plate_frames()
+        drag.paste((35, 32, 20), (x-6, y-5, x+6, y+5))
+        drag.paste((185, 161, 94), (x-6, y-5, x+6, y))
+        with patch.object(place.Ruler, "find",
+                          side_effect=[(v, 0, 27, 0.) for v in (.90, .91, .75, .90, .91, .83)]):
+            self.assertEqual(self.s.put("spring", 1, 0, 27, source=lambda im: 144.), "没看准")
+        self.assertEqual(self.p.raw.call_args.args[1], "撤回仓库")
+
+    def test_native_outline_requires_new_green_and_all_quadrants_and_vetoes_red(self):
+        cam = Mock()
+        cam.map_at = lambda x, y: (2*x, 2*y)
+        before = Image.new("RGB", (900, 600), (161, 150, 103))
+        cam.eye = before.copy()
+        g = view.fixed_view(320., 21., 19.)
+        cx, cy = (round(float(t)*2) for t in g.tile_to_pixel(2.5, 2.5))
+        check = lambda: build.trap_rim(cam, g, 2, 2, before, {})
+        cam.eye.paste((0, 185, 12), (cx+25, cy-6, cx+28, cy-4))
+        for u, v in ((-1, 1), (1, -1), (1, 1), (-1, -1)):
+            self.assertIsNone(check())
+            x, y = cx + u*38, cy + v*29
+            cam.eye.paste((128, 226, 40), (x-8, y-7, x+8, y+7))
+        self.assertIs(check(), True)
+        cam.eye.paste((245, 20, 16), (cx-28, cy-6, cx-25, cy-4))
+        self.assertIs(check(), False)
+
+    def mine_frames(self):
+        before, _, _, _ = self.plate_frames()
+        self.s.stock_trace = {"图标": 70}
+        full = before.resize((2800, 1840))
+        drag = full.copy()
+        x, y = [round(float(v)) for v in self.s.G.tile_to_pixel(.5, 27.5)]
+        drag.paste((24, 26, 22), (x-10, y-8, x+10, y))
+        drag.paste((214, 148, 44), (x-10, y, x+10, y+8))
+        drag.paste((0, 184, 18), (x-4, y+10, x+5, y+13))
+        for u, v in ((-1, 1), (1, -1), (1, 1), (-1, -1)):
+            a, b = x + 19*u, y + 14*v
+            drag.paste((128, 227, 40), (a-6, b-5, a+6, b+5))
+        self.p.shot = lambda: drag if self.s.holding else full
+        return drag, x, y
+
+    def test_mine_needs_raw_outline_and_three_good_frames(self):
+        drag, x, y = self.mine_frames()
+        for green in (0., .013, .037, .062):
+            self.assertEqual(self.run_preview(green=green, kind="mine"), ("ok", 3))
+            self.assertIn("地雷原图", self.s.stock_trace["落点依据"])
+        self.assertEqual(self.run_preview((.94, .91, .50, .93, .93, .93), kind="mine"), ("ok", 6))
+        for args in ({"red": .012}, {"tied": True}, {"scores": (.79,)*6}):
+            self.assertNotEqual(self.run_preview(kind="mine", **args)[0], "ok")
+        drag.paste((240, 24, 11), (x-14, y-2, x-11, y+2))
+        self.assertEqual(self.run_preview(kind="mine", green=.12)[0], "红")
+        self.assertEqual(self.p.raw.call_args.args[1], "撤回仓库")
+
+    def test_mine_rejects_missing_edge_shadow_arrow_and_unknown_stock(self):
+        for rect in ((-5, 9, 6, 14), (-10, -8, 10, 8), (12, 8, 26, 20)):
+            drag, x, y = self.mine_frames()
+            l, t, r, b = rect
+            drag.paste((115, 110, 54), (x+l, y+t, x+r, y+b))
+            self.assertEqual(self.run_preview(kind="mine")[0], "没看准")
+        self.mine_frames()
+        self.s.stock_trace["图标"] = 71
+        self.assertEqual(self.run_preview(kind="mine")[0], "没看准")
+        self.s.stock_trace["图标"] = 70
+        self.s.taken.add((0, 27))
+        self.assertEqual(self.run_preview(kind="mine")[0], "没看准")
+
+
 class AirBomb(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

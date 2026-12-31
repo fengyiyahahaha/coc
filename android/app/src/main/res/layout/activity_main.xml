@@ -55,6 +55,11 @@
                 android:layout_weight="1"
                 android:text="@string/run_logs" />
         </LinearLayout>
+        <Button
+            android:id="@+id/resumeButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/resume_stock" />
         <CheckBox
             android:id="@+id/shareScreen"
             android:layout_width="match_parent"

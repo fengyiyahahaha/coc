@@ -42,7 +42,7 @@ def plain(e):
     return (np.abs(e).max(-1) < 14) & (np.abs(e[..., 1] - (e[..., 0] + e[..., 2]) / 2) < 3)
 def slab(e):
     g = e[..., 1] - (e[..., 0] + e[..., 2]) / 2; return (g >= 3) & (g >= .45 * e.mean(-1))
-def untouched(im, base, G, Gb, inside=(), *, stock=False):
+def untouched(im, base, G, Gb, inside=(), *, stock=False, resumed=False):
     def half(M): return np.asarray(M.convert('RGB') if M.width == 1400 else M.convert('RGB').resize((1400, 920), Image.BOX), dtype=np.float32)
     def look(M, g, u, v):
         px, py = g.tile_to_pixel(u, v); x, y = np.clip(np.asarray(px) / 2, 0, 1398), np.clip(np.asarray(py) / 2, 0, 918); i, j = x.astype(int), y.astype(int); a, b = (x - i)[..., None], (y - j)[..., None]
@@ -56,7 +56,23 @@ def untouched(im, base, G, Gb, inside=(), *, stock=False):
         # In the normal view roofs can hide part of an otherwise usable square.
         delta = np.abs(a - b).mean(axis=-1)
         threshold = min(18., max(12., 3 * noise))
-        return ((delta <= threshold).mean(axis=-1) >= .72) & (delta.mean(axis=-1) <= threshold + 3), None
+        clear = ((delta <= threshold).mean(axis=-1) >= .72) & (delta.mean(axis=-1) <= threshold + 3)
+        if resumed:
+            # Reopening a draft changes the tint and the sampling grid of the grass.
+            # Only accept a flat tile center in the range measured on this empty map.
+            middle = a.reshape(44, 44, 8, 8, 3)[:, :, 1:7, 1:7].reshape(44, 44, 36, 3)
+            color = np.median(middle, axis=2)
+            background = np.median(b[::2, ::2, ::8].reshape(-1, 3), axis=0)
+            difference = np.abs(color - background)
+            flat = (np.abs(middle - color[:, :, None, :]).max(-1) <= 14).mean(-1) >= .86
+            valid = np.abs(color - 90).max(-1) > 8  # no gray padding from the split camera
+            # A red or blue roof can have similar mean intensity. The channel changes
+            # must also be consistent with the hue of either this tile or the field.
+            same_hue = np.ptp(np.median(a - b, axis=2), axis=-1) <= 36
+            grass = (flat & (difference.max(-1) <= 26) & (difference.mean(-1) <= 18)
+                     & (np.ptp(color - background, axis=-1) <= 36))
+            clear = valid & ((clear & same_hue) | grass)
+        return clear, None
     if not at: return still, None
     flat = lambda M: M - np.median(M, -2, keepdims=True); off = lambda D: np.median(np.abs(flat(D)).mean(-1), -1); slate = np.median(flat(a[tuple(np.array(at).T)]), 0); mine, stone = off(a - b), off(a - slate); return still, mine / (mine + stone + 1e-3)
 def ground(im, base, G, Gb, inside, W, folds=6):

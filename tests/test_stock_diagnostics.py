@@ -67,6 +67,38 @@ class Recheck(unittest.TestCase):
             with self.assertRaises(pad.Unsafe):
                 r.stable(self.s, None, self.a, self.prior)
 
+    def test_retracted_card_only_recovers_after_safe_deselect(self):
+        s = self.s
+        s.G, s.stock_before, s.holding = object(), None, None
+        s.stock_record = (None, {})
+        s.p.state_of = Mock(return_value="closed")
+        s.p.stayed = Mock(return_value=True)
+        short = [self.a._replace(count=7), self.b]
+        for final in (self.prior, short):
+            s.stock_trace = {"已发撤回": True}
+            reads = [(None, short)] * 6 + [(None, final)] * 2
+            with patch("time.sleep"), patch.object(r, "read_tray", side_effect=reads), \
+                    patch.object(r.place, "deselect") as tap:
+                if final == self.prior:
+                    self.assertEqual(r.after_return(s, None, self.prior, self.a)[1], self.prior)
+                else:
+                    with self.assertRaises(pad.Unsafe):
+                        r.after_return(s, None, self.prior, self.a)
+                tap.assert_called_once_with(s.p)
+                self.assertTrue(s.stock_trace["撤回后取消选中"])
+
+    def test_return_must_not_tap_wrong_screen_or_unrelated_shortage(self):
+        s = self.s
+        s.G, s.stock_record, s.holding = object(), (None, {}), None
+        s.stock_trace = {"已发撤回": True}
+        s.p.stayed = Mock(return_value=True)
+        for mode, cards in (("other", [self.a._replace(count=7), self.b]), ("closed", [self.a])):
+            s.p.state_of = Mock(return_value=mode)
+            with patch("time.sleep"), patch.object(r, "read_tray", return_value=(None, cards)), \
+                    patch.object(r.place, "deselect") as tap, self.assertRaises(pad.Unsafe):
+                r.after_return(s, None, self.prior, self.a)
+            tap.assert_not_called()
+
     def test_wrong_stack_decrement_cannot_confirm_a_release(self):
         wrong = self.a._replace(icon=66, count=7)
         with patch("time.sleep"), patch.object(r, "read_tray", return_value=(None, [wrong, self.b])):

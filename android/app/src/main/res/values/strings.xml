@@ -3,7 +3,7 @@
     <string name="app_name">阵型识别</string>
     <string name="pick_image">选择截图</string>
     <string name="use_sample">用示例图</string>
-    <string name="intro">阵眼 1.8.3 · 导入完整的 19 本村庄截图，自动高清修复并择优识别。\n\n手机请先「只检测编辑画面」。点「摆上去」，进入备用阵型编辑，点「就摆这里」清空该位置。手机会避开顶部系统手势区，实测上下边界再分区摆放，请勿手动滑图。主阵完成后可确认补摆陷阱与电磁塔，先摆四周，再找阵内空地。请自行核对并保存。遇到问题可在「运行日志与导出」查看记录。</string>
+    <string name="intro">阵眼 1.9.2 · 导入完整的 19 本村庄截图，自动高清修复并择优识别。\n\n手机请先「只检测编辑画面」。点「摆上去」，进入备用阵型编辑，点「就摆这里」清空该位置。手机会避开顶部系统手势区，实测上下边界再分区摆放，请勿手动滑图。主阵结束后，可确认补摆陷阱和电塔。跳过或中断后，保留原编辑画面，回首页点「续摆陷阱和电塔」。请自行核对并保存。遇到问题可在「运行日志与导出」查看记录。</string>
     <string name="run_logs">运行日志与导出</string>
     <string name="share_screen">MuMu 兼容截图（遇到黑图时勾选，每次需授权系统共享屏幕，结束即关闭）</string>
     <string name="inspect_editor">只检测编辑画面（不摆阵）</string>
@@ -22,8 +22,10 @@
     <string name="confirm_boundary">确认边界并识别</string>
     <string name="skip_boundary">跳过对齐</string>
     <string name="place_service_short">把识别出来的阵型摆进游戏</string>
-    <string name="place_service_about">打开后，应用可以替你在部落冲突的“阵型编辑”画面里拖动建筑，并截图核对位置。只在你点了“摆上去”以后才动，随时能停。不读取别的应用里的文字，不联网，不替你点保存。</string>
+    <string name="place_service_about">打开后，应用可以替你在部落冲突的“阵型编辑”画面里拖动建筑，并截图核对位置。只在你确认摆阵或续摆后才动，随时能停。不读取别的应用里的文字，不联网，不替你点保存。</string>
     <string name="place">摆上去</string>
+    <string name="resume_stock">续摆陷阱和电塔（不清空）</string>
+    <string name="resume_missing">暂时没有续摆记录。请先用 1.9 或更新版本完成一次主阵摆放。旧版没有保存续摆所需的阵型特征。若正在编辑，请保留当前进度，勿点「摆上去」重来。</string>
     <string name="mode_steady">稳定</string>
     <string name="mode_fast">快速</string>
     <string name="mode_steady_hint">支持分段摆放。主阵摆完后核对仓库数量，不切换「只显示城墙」。保存前请检查城墙和建筑位置。</string>
@@ -33,7 +35,7 @@
     <string name="place_align_first">这张图没有对齐地图边界，摆进去可能整体偏几格。请点“重新对齐地图边界”，对好再识别。</string>
     <string name="slot_none">摆到哪一格，每次都由你在游戏里点</string>
     <string name="need_service_title">要先打开一个权限</string>
-    <string name="need_service">替你拖动建筑要用到系统的“无障碍”。点“去打开”，在“已安装的服务”里找到“阵型识别”，打开开关，再回来点“摆上去”。</string>
+    <string name="need_service">替你拖动建筑要用到系统的“无障碍”。点“去打开”，在“已安装的服务”里找到“阵型识别”，打开开关，再回来选择摆阵或续摆。</string>
     <string name="need_service_go">去打开</string>
     <string name="which_game">开哪个部落冲突？</string>
     <string name="game_cn">国服（腾讯）</string>
@@ -49,7 +51,7 @@
     <string name="over">这一版用到 %1$s 为止。想接着用，到 github.com/yidijimao233/zhenyan 下载新版。</string>
     <string name="over_ok">知道了</string>
     <string name="must_title">用之前必看</string>
-    <string name="must">本软件永久免费开源使用，如您是自费购买的，请立即停止交易，官方qq群：277356522\n\n1. 有封号风险。游戏对脚本有限制，风险请自我把控。\n\n2. 只认 19 本。安卓 11 及以上的手机可先检测，再用稳定模式试摆。手机短边至少 1000 像素才可试摆，具体以检测结果为准。\n\n3. 摆到哪一格由你选，只试过战争基地。选中的那格会先被清空，别选正在用的。国际服和别的分辨率，要自己先点进那一格，打开编辑画面。\n\n4. 它不替你保存。主阵摆完后保持建筑可见。选择「确定」补摆剩余陷阱和电磁塔，选择「跳过」结束。请检查城墙和建筑位置后自行保存。两座一样大的建筑放反了，它看不出来。\n\n5. 摆的时候别碰屏幕。要停，点上面条子里的“停止”。没摆完就停下的，别保存：点扳手，点“取消”，再点“确定”，原来的阵型还在。\n\n6. 特别大的场景摆不了，小场景只能用“稳定”。清明、水墨、皮影、青云、大秦以外的皮肤，容易认错。</string>
+    <string name="must">本软件永久免费开源使用，如您是自费购买的，请立即停止交易，官方qq群：277356522\n\n1. 有封号风险。游戏对脚本有限制，风险请自我把控。\n\n2. 只认 19 本。安卓 11 及以上的手机可先检测，再用稳定模式试摆。手机短边至少 1000 像素才可试摆，具体以检测结果为准。\n\n3. 摆到哪一格由你选，只试过战争基地。「摆上去」会先清空选中的位置，别选正在用的。「续摆」保留已有建筑。国际服和别的分辨率，要自己先点进那一格，打开编辑画面。\n\n4. 它不替你保存。主阵摆完后保持建筑可见。选择「确定」补摆剩余陷阱和电磁塔，选择「跳过」结束。主阵有差异时先核对，也可回首页点「续摆陷阱和电塔」。请检查城墙和建筑位置后自行保存。两座一样大的建筑放反了，它看不出来。\n\n5. 摆的时候别碰屏幕。要停，点上面条子里的“停止”。未摆完别保存。想续摆请停留在原编辑位。要放弃编辑，点扳手，点“取消”，再点“确定”。\n\n6. 特别大的场景摆不了，小场景只能用“稳定”。清明、水墨、皮影、青云、大秦以外的皮肤，容易认错。</string>
     <string name="must_ok">看完了</string>
     <string name="must_skip">跳过</string>
     <string name="old_android">摆阵要安卓 11 以上，这台不行。识别照常能用。</string>
