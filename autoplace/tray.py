@@ -43,17 +43,43 @@ def scroll(p, dx):
     x0 = 2450 if dx < 0 else 350; dx = max(-2050, min(2050, dx))
     p.drag([(x0, Y), (x0 + dx, Y)], step=8, hold=20, settle=180, stride=60, why='翻建筑栏'); time.sleep(0.25)
 def fling(p, times=3, allow=('closed', 'open')):
-    one = 'd 0 300 1690;w 8;' + ';'.join(f'm 0 {300 + i*380} 1690;w 8' for i in range(1, 7)) + ';u 0'
-    p.touch(';w 110;'.join([one] * times), '把栏甩回开头', allow)
+    # A 56 ms swipe is sometimes swallowed by the game's scrolling animation.
+    step, gap = (34, 180) if getattr(p, 'far', False) else (8, 110)
+    one = f'd 0 300 1690;w {step};' + ';'.join(f'm 0 {300 + i*380} 1690;w {step}' for i in range(1, 7)) + ';u 0'
+    p.touch(f';w {gap};'.join([one] * times), '把栏甩回开头', allow)
+
+def more_left(p, im):
+    """A centred card can be halfway through the tray. Check its left arrow."""
+    if not getattr(p, 'far', False):
+        return False
+    def arrow(patch):
+        v = np.asarray(patch, dtype=np.uint8)[..., :3].min(2)
+        return bool((v[:, :7] > 180).sum() >= 49 and (v[:, 7:] < 135).sum() >= 18)
+    if arrow(im.crop((14, 832, 25, 843))):
+        return True
+    # On phones with a left inset the arrow can stay at the physical edge.
+    b = p.b
+    if getattr(b, 't', 0) > 8 and getattr(b, 'eye', None) is not None:
+        return arrow(b.piece(b.eye, b.low, (28-b.t, 1664, 50-b.t, 1686), 2))
+    return False
+
 def home(p):
     last = None
     for _ in range(8):
         fling(p); time.sleep(0.45); im = p.tray(); strip = lambda q: np.asarray(q.crop((0, 775, 1400, 900)), dtype=np.float32); s = strip(im)
+        if more_left(p, im):
+            print('  底栏左箭头仍在，继续回到首格', flush=True)
+            last = None
+            continue
         c = cells(im)
         if c and abs(c[0] - FIRST) < 0.8 and np.abs(strip(p.tray()) - s).mean() < 1.5: return im
         if last is not None and np.abs(s - last).mean() < 1.5: return p.half()
         last = s
-    return p.half()
+    im = p.half()
+    if more_left(p, im):
+        import pad
+        raise pad.Unsafe('仓库仍显示左箭头，未回到开头，已暂停，请勿保存')
+    return im
 
 def single():
     D = os.path.join(HERE, '..', 'data')
@@ -124,7 +150,25 @@ class Tray:
             if back[a, b] == 1: k = self.order[b-1]; out.append((xs[a-1], k, self.names[k] if D[a-1, b-1] < MOVING.get(self.names[k], 18) else '?', round(float(D[a-1, b-1]), 1))); a -= 1; b -= 1
             elif back[a, b] == 2: out.append((xs[a-1], -1, '?', round(float(D[a-1].min()), 1))); a -= 1
             else: b -= 1
-        return out[::-1]
+        out.reverse()
+        # The shrine can move from beside the hero hall to beside the clan
+        # castle. Recover a unique, clear template match discarded by ordering.
+        shrine = self.lone.get('guardian_shrine')
+        if shrine is not None and not any(row[1] == shrine for row in out):
+            matches = []
+            for i, (x, k, name, score) in enumerate(out):
+                if name != '?' or score >= 18:
+                    continue
+                j = int(D[i].argmin())
+                if self.order[j] != shrine or D[i,j] >= 18:
+                    continue
+                other = min((D[i,u] for u, v in enumerate(self.order) if v != shrine), default=0)
+                if other - D[i,j] >= 8:
+                    matches.append((i, (x, shrine, 'guardian_shrine', round(float(D[i,j]), 1))))
+            if len(matches) == 1:
+                i, row = matches[0]
+                out[i] = row
+        return out
     def find(self, p, name, tries=14):
         if name in self.gone: return None
         R = self.rank; want = [R[i] for i, n in enumerate(self.names) if n == name]

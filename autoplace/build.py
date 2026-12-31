@@ -216,6 +216,10 @@ class Builder:
                 and getattr(s, 'stock_record', None) and hasattr(s, 'base')
                 and clear is not None and clear[tx, ty] and (tx, ty) not in getattr(s, 'taken', ()))
         native = None
+        wall = (tip is not None and name.startswith('wall') and n == 1
+                and P.corner_wall(tx, ty) and isinstance(p.b.eye, Image.Image))
+        if wall:
+            native = p.b.eye
         if plate or mine or getattr(p, 'resume_tablet', False) is True:
             import resume_stock
             fresh = audit.untouched(before, s.base, s.G, s.Gb, stock=True, resumed=True)[0]
@@ -308,9 +312,14 @@ class Builder:
                                and spring_plate(s.G, tx, ty, before, im, sample))
                     outlined = (mine and not corrected and red == 0 and 0 <= green < .08
                                 and score >= .80 and rim is True)
-                    masked = masked + 1 if covered or outlined else 0
+                    wall_edge = (wall and red == 0 and 0 <= green < .08 and score >= .60
+                                 and rim is True and sample['原图绿边'] >= 6)
+                    masked = masked + 1 if covered or outlined or wall_edge else 0
                     if trace is not None:
-                        sample['弹簧连续帧'] = faint
+                        if wall:
+                            sample['城墙连续帧'] = masked
+                        else:
+                            sample['弹簧连续帧'] = faint
                         if plate:
                             sample['底座连续帧'] = masked
                         if mine:
@@ -319,7 +328,8 @@ class Builder:
                         continue
                 p.check()
                 if trace is not None:
-                    trace['落点依据'] = ('地雷原图绿边、底座与四向箭头连续三帧' if mine and masked else
+                    trace['落点依据'] = ('城墙原图绿边与四向箭头连续三帧' if wall and masked else
+                                     '地雷原图绿边、底座与四向箭头连续三帧' if mine and masked else
                                      '弹簧空地、底座与四向箭头连续三帧' if masked else
                                      '弹簧空地与四向箭头连续三帧' if faint else '绿色占地连续两帧')
                 if tip is not None and (not p.b.sure or not P.stock_visible(p, point, x, hint_top=hint_top)):

@@ -1,4 +1,4 @@
-# 从源码构建阵眼 V1.9.2
+# 从源码构建阵眼 V1.9.3
 
 这是构建已提供模型的 Android 应用所需的源码包。训练模型的私人截图、原始训练集、开发者的签名密钥和机器配置不随附。无需重新训练。以下步骤以 Windows x64 为例。
 
@@ -54,7 +54,7 @@ ARM64 满足 16 KB 静态对齐检查，尚未在 16 KB 设备实测。x86_64 �
 build/android-hd/app/build/outputs/apk/release/app-release.apk
 ```
 
-本版配置生成 arm64-v8a 与 x86_64 通用测试包，包名 `com.cocvision.demo`，versionCode 为 27。程序版本号须与 `autoplace/phone.py` 中的 ENGINE_REV 同步。Release 构建使用构建机的开发测试证书，首次构建时由安卓工具生成。构建时间和签名等会导致自己编译的 APK 与发布文件散列不同，无法保证覆盖安装。正式分发前请按 [Android 签名指南](https://developer.android.com/studio/publish/app-signing) 配置并妥善保管自己的发布密钥，切勿将私钥和密码提交到仓库。
+本版配置生成 arm64-v8a 与 x86_64 通用测试包，包名 `com.cocvision.demo`，versionCode 为 28。程序版本号须与 `autoplace/phone.py` 中的 ENGINE_REV 同步。Release 构建使用构建机的开发测试证书，首次构建时由安卓工具生成。构建时间和签名等会导致自己编译的 APK 与发布文件散列不同，无法保证覆盖安装。正式分发前请按 [Android 签名指南](https://developer.android.com/studio/publish/app-signing) 配置并妥善保管自己的发布密钥，切勿将私钥和密码提交到仓库。
 
 ## 3. 可选的离线单元测试
 

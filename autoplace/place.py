@@ -29,17 +29,26 @@ def stock_target(p, px, n, x, y):
 
 
 def bottom_tip(n, x, y):
-    return n == 2 and (x, y) == (GRID_SIZE-n, GRID_SIZE-n)
+    return n in (1, 2) and (x, y) == (GRID_SIZE-n, GRID_SIZE-n)
+
+
+def corner_wall(x, y):
+    # Only the last two projected rows can share the lower hint mask.
+    return 0 <= x < GRID_SIZE and 0 <= y < GRID_SIZE and x + y >= 2*GRID_SIZE - 3
 
 
 def tip_target(b, px, n, x, y, *, hint_top=None):
     """A held preview only, at the phone's measured lower camera stop."""
-    if not b.far or not b.on or '下沿实测' not in b.trace or not bottom_tip(n, x, y):
+    if not b.far or not b.on or '下沿实测' not in b.trace:
+        return None
+    if not (bottom_tip(n, x, y) or n == 1 and corner_wall(x, y)):
         return None
     d = n / 2 + off(n)
     u, v = px(x+d, y+d)
     left, top, right, _ = b.tip_box()
-    if not left <= b.map_at(u, v)[0] <= right or (v-b.floor)*b.m < top-8:
+    if not left <= b.map_at(u, v)[0] <= right:
+        return None
+    if (v-b.floor)*b.m < top-8 and (n != 1 or b.drop_range([(u, v)]) is not None):
         return None
     # Move the finger towards the tile centre, never the building. Keep the
     # ordinary 8 px exclusions. A pinned camera needs no room to pan past the stop.

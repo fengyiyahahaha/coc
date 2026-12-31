@@ -299,6 +299,60 @@ class Camera(unittest.TestCase):
             dual.scan(b)
         self.assertNotIn('覆盖格数', b.trace)
 
+    def tight_scan(self):
+        # Recorded 3168x1440 sweep. The fourth plan has no item at the tip.
+        host=Bridge()
+        host.zones='0 0 3168 62'
+        b=screen.fit(host,(3168,1440))
+        b.bounds()
+        b.on=b.sure=b.tuned=True
+        b.mode='closed'
+        b.cx,b.m,b.lean=1600.13,25.28/A,0.
+        b.off=760-623.83/b.m
+        b.ceil,b.floor=-1e9,1e9
+        b.eye=Image.new('RGB',(3168,1440))
+        for x in range(1340,1830,11):
+            ImageDraw.Draw(b.eye).rectangle((x,1078,x+6,1108),'white')
+        b.world={}
+        b.shut=lambda im: True
+        dual.system_areas(b)
+        b.keep(b.eye,2)
+        def go(dest, first, ok):
+            b.off=34.01 if dest<300 else 595.60
+            b.keep(b.eye,2)
+            if dest>=300:raise view.PanLimit('实测下沿')
+            return 1
+        b.go=go
+        return b
+
+    def test_narrow_scan_needs_confirmed_line_and_unchanged_drop_guard(self):
+        b=self.tight_scan()
+        boxes=b.screens()
+        dual.scan(b)
+        self.assertEqual(b.trace['覆盖格数'],1936)
+        m=b.trace['下沿实测']
+        self.assertLess(m['尖角净空像素'],m['最小净空像素'])
+        self.assertGreater(m['实测文字净空'],m['最小净空像素'])
+        self.assertGreater(m['末格中心净空'],m['最小净空像素'])
+        self.assertEqual(b.screens(),boxes)
+        s=quick.Quick(resume=None,p=droid.Droid(b))
+        s.G=view.fixed_view(1400.,TOP,A)
+        s.halves([],[(41,39),(42,43),(43,42),(43,43)])
+        self.assertEqual(set(s.lower_walls),{(42,43),(43,42),(43,43)})
+        self.assertFalse(hasattr(b.b,'last'))
+
+    def test_narrow_scan_rejects_unconfirmed_or_covered_vertex(self):
+        for kind in ('covered','unknown','too_close','cropped'):
+            with self.subTest(kind=kind):
+                b=self.tight_scan()
+                if kind=='covered':b.b.zones+=';1530 1050 1650 1080'
+                if kind=='unknown':b.eye=Image.new('RGB',(3168,1440))
+                if kind=='too_close':b.tip_text_top=lambda:1062.
+                if kind=='cropped':b.band=(62.,1050.)
+                with self.assertRaisesRegex(view.Lost,'尖角仍靠近底栏'):
+                    dual.scan(b)
+                self.assertFalse(hasattr(b.b,'last'))
+
     def test_measured_limit_still_requires_full_coverage_and_clear_menu(self):
         b = self.lower_limit()
         with patch.object(dual, 'gaps', return_value=np.array([[2,3]])):
@@ -517,6 +571,277 @@ class Camera(unittest.TestCase):
         self.assertIsInstance(tablet, screen.Table)
         self.assertFalse(droid.Droid(tablet).far)
         self.assertFalse(screen.Small(Bridge(), 2800, 1840).far)
+
+
+class PhoneMatrix(unittest.TestCase):
+    @staticmethod
+    def edge(w, h, sign, shift=0):
+        y, x = np.ogrid[:h, :w]
+        a = np.zeros((h, w, 3), np.uint8)
+        tip = (.78 if sign == 1 else .06)*h + shift
+        a[abs(x-w/2)*.75 < sign*(tip-y)] = (191, 173, 97)
+        a[int(.79*h):] = 130
+        return Image.fromarray(a)
+
+    def test_end_view_moves_only_toward_centre(self):
+        for w, h in ((2400,1080), (2412,1080), (2712,1220), (2800,1260), (3168,1440)):
+            for sign in (1, -1):
+                with self.subTest(w=w, h=h, sign=sign):
+                    p = Mock()
+                    b = p.b
+                    b.w, b.h, b.m, b.trace = w, h, 1., {}
+                    b.eye = self.edge(w, h, sign)
+                    b.mid.return_value = .4537*h
+                    self.assertIsNone(dual.diamond(b.eye))
+                    with patch('time.sleep'):
+                        dual.centre_empty(p, None)
+                    p.middle.assert_called_once()
+                    delta = p.middle.call_args.args[-1]*sign
+                    self.assertGreater(delta, 0)
+                    self.assertLessEqual(delta, .28*h)
+                    p.check.assert_called_once()
+                    self.assertEqual(p.half.call_count, 2)
+
+    def test_no_input_on_moving_or_unknown_edges(self):
+        p = Mock()
+        p.b.h, p.b.trace = 1080, {}
+        p.b.eye = Image.new('RGB', (2400,1080), (191,173,97))
+        self.assertIsNone(dual.centre_empty(p, None))
+        p.b.eye = self.edge(2400, 1080, 1)
+        p.half.side_effect = lambda: setattr(p.b, 'eye', self.edge(2400,1080,1,-30))
+        with self.assertRaisesRegex(view.Lost, '移动'):
+            dual.centre_empty(p, None)
+        p.middle.assert_not_called()
+
+    def test_wall_preview_requires_inventory_change(self):
+        s = Mock()
+        s.lower_walls = {(43,43): {}}
+        s.wall_stock.side_effect = [{'wall19': (144,q)} for q in (2,1,1,1)]
+        s.preview_tip.return_value = True
+        with patch.object(quick.P,'deselect'):
+            quick.Quick.preview_wall(s, (43,43))
+            self.assertEqual(s.lower_walls[43,43]['城墙库存减少'], 1)
+            with self.assertRaisesRegex(pad.Unsafe, '库存不符'):
+                quick.Quick.preview_wall(s, (43,43))
+        self.assertTrue(quick.P.bottom_tip(1,43,43))
+        self.assertFalse(quick.P.bottom_tip(1,42,43))
+
+    def test_2412_neighbouring_wall_release_points(self):
+        host = Bridge()
+        host.zones = '0 0 2412 62'
+        b = screen.fit(host, (2412,1080))
+        self.addCleanup(b.join)
+        b.bounds()
+        b.mode = 'closed'
+        b.on = b.tuned = b.sure = True
+        b.cx, b.m, b.lean = 1225.48, 19.62/A, 0.
+        b.ceil, b.floor = 19.8, 632.53
+        b.off = b.floor
+        b.trace['下沿实测'] = {}
+        dual.system_areas(b)
+        s = quick.Quick(resume=None,p=droid.Droid(b))
+        s.G = view.fixed_view(1400.,TOP,A)
+        cells = [(42,43), (43,42), (43,43)]
+        with patch.object(b, 'tip_text_top', return_value=806):
+            s.halves([], cells+[(43,41),(41,43)])
+        self.assertEqual(set(s.lower_walls),set(cells))
+        self.assertEqual(len(b.trace['下尖角城墙']),3)
+        for cell in cells:
+            point, span = quick.P.tip_target(b,s.px,1,*cell,hint_top=806)
+            self.assertLess(b.map_at(*point)[1], 806-8)
+            self.assertLessEqual(span[0],b.floor)
+            self.assertGreaterEqual(span[1],b.floor)
+        self.assertFalse(quick.P.corner_wall(43,41))
+        self.assertFalse(quick.P.corner_wall(44,42))
+        self.assertFalse(hasattr(host, 'last'))
+
+    def test_wall_other_level_only_after_verified_return(self):
+        for reason, returned, expected in (('没看准',True,2), ('红',True,1), ('没看准',False,1)):
+            s = Mock()
+            trace = {}
+            s.lower_walls = {(42,43):trace}
+            stock = {'wall19':(144,120), 'wall20':(432,103)}
+            s.wall_stock.side_effect = [stock, stock, {**stock,'wall20':(432,102)}]
+            def preview(target, card):
+                if card[2] == 'wall20':
+                    trace['结果'] = 'ok'
+                    return True
+                trace.update(结果=reason, 已发撤回=returned, 建筑=card[2], 预览=[])
+                return False
+            s.preview_tip.side_effect = preview
+            with patch.object(quick.P,'deselect'):
+                quick.Quick.preview_wall(s, (42,43))
+            self.assertEqual(s.preview_tip.call_count, expected)
+            self.assertEqual(trace['城墙库存减少'],expected-1)
+            if expected == 2:
+                self.assertEqual(trace['首次预览']['结果'],reason)
+                s.trouble.append.assert_not_called()
+            else:
+                s.trouble.append.assert_called_once()
+
+    def test_wall_different_decrement_is_not_a_success(self):
+        s = Mock()
+        s.lower_walls = {(43,43):{}}
+        s.preview_tip.return_value = True
+        s.wall_stock.side_effect = [{'wall19':(144,120), 'wall20':(432,k)} for k in (103,102)]
+        with patch.object(quick.P,'deselect'), self.assertRaises(pad.Unsafe):
+            quick.Quick.preview_wall(s, (43,43))
+        s.preview_tip.assert_called_once()
+
+    def test_wall_plan_2400_horizontal_drift_keeps_every_target_once(self):
+        lines = [((18,8), [((1,0),10)]), ((8,18), [((0,1),7)]),
+                 ((11,15), [((1,0),7)]), ((29,9), [((0,1),5)]), ((15,11), [((0,1),3)])]
+        singles = [(0,0), (9,18), (30,12), (16,11)]
+        targets = singles + [cell for line in lines for cell in quick.cells_of(line)]
+        for lower in (False, True):
+            for origin, cx in ((1292.65,1328.32), (1328.61,1328.90), (1200,1212), (1200,1188)):
+                cam = Mock(w=2400, cx=cx, trace={'中心与半格宽':[origin,454.44,20.95]})
+                kept, cells = quick.phone_wall_plan(cam, lines, singles, lower)
+                self.assertFalse(kept)
+                self.assertEqual(cells,sorted(targets,key=sum,reverse=lower))
+                self.assertEqual(len(set(cells)),41)
+                self.assertEqual(cam.trace['城墙路径'][0]['转逐格'],5)
+
+    def test_centred_phone_preserves_wall_plan(self):
+        cam = Mock(w=3168, cx=1614, trace={'中心与半格宽':[1614,631,25.6]})
+        lines, singles = [((18,8), [((1,0),10)])], [(2,2)]
+        self.assertEqual(quick.phone_wall_plan(cam, lines, singles, False),(lines,singles))
+        self.assertEqual(cam.trace['城墙路径'][0]['转逐格'],0)
+
+    def test_phone_chain_counts_rechecked_before_more_drops(self):
+        lines = [((18,8), [((1,0),10)])]
+        for left in [189,190,191]:
+            s = Mock(leg=1)
+            s.p.far = True
+            s.p.b = Mock(w=2400,cx=1200,trace={'中心与半格宽':[1200,455,20.95]})
+            s.sent_chains = []
+            s.reachable.return_value = lines,[(0,0)]
+            s.wall_stock.side_effect = [{'wall19':[144,q]} for q in (200,left)]
+            s.read_stock.return_value = 191
+            s.moved.return_value = False
+            s.G = view.fixed_view(1400.,TOP,A)
+            s.walk = quick.Quick.walk
+            if left == 189:
+                quick.Quick.quick_walls(s,quick.cells_of(lines[0])+[(0,0)],None)
+                self.assertEqual(s.p.many.call_count,2)
+                s.check_phone_walls.assert_called_once()
+            else:
+                with self.assertRaisesRegex(pad.Unsafe,'连摆'):
+                    quick.Quick.quick_walls(s,quick.cells_of(lines[0])+[(0,0)],None)
+                self.assertEqual(s.p.many.call_count,1)
+                self.assertIn('连墙差额',s.p.b.trace)
+
+    def test_unresolved_wall_count_stops_before_buildings(self):
+        for left in (232,226):
+            s = Mock()
+            s.p.b.trace = {}
+            cells = [(x//44,x%44) for x in range(123)]
+            s.wall_stock.return_value = {'wall19':(144,left)}
+            clear = np.zeros((44,44),dtype=bool)
+            with patch.object(quick.audit, 'untouched', return_value=(clear,)), \
+                    patch.object(quick.P, 'deselect'), self.assertRaisesRegex(pad.Unsafe, '未开始摆本区建筑'):
+                quick.Quick.check_phone_walls(s,cells,350)
+            s._put_stock.assert_not_called()
+            self.assertEqual(s.p.b.trace['分区城墙'][0]['应剩'],227)
+
+    def test_recheck_wall_uses_visible_empty_target_and_stock(self):
+        import resume_stock
+        cells = [(5,8), (5,9), (6,9)]
+        clear = {cells[0]: False, cells[1]: True, cells[2]: True}
+        for after in (4,5):
+            with self.subTest(after=after):
+                s = Mock()
+                s.p.b.trace = {}
+                s.wall_stock.side_effect = [{'wall20': (144,q)} for q in (5,after)]
+                s._put_stock.return_value = 'ok'
+                with patch.object(quick.audit, 'untouched', return_value=(clear,)), \
+                        patch.object(quick.P, 'deselect'), \
+                        patch.object(resume_stock, 'visible', side_effect=lambda _, c:c!=cells[1]):
+                    if after == 4:
+                        quick.Quick.check_phone_walls(s, cells, 7)
+                        self.assertEqual(s.p.b.trace['分区城墙'][0]['剩余'], 4)
+                    else:
+                        with self.assertRaisesRegex(pad.Unsafe, '实际库存'):
+                            quick.Quick.check_phone_walls(s, cells, 7)
+                s._put_stock.assert_called_once_with('wall20', 1, 6, 9, s.card_source.return_value)
+
+    def test_recheck_wall_unchanged_when_count_matches(self):
+        s = Mock()
+        s.p.b.trace = {}
+        s.wall_stock.return_value = {}
+        quick.Quick.check_phone_walls(s, [(8,9),(9,9)], 2)
+        s._put_stock.assert_not_called()
+        s.p.half.assert_not_called()
+        self.assertTrue(s.walls_out)
+
+    def test_phone_home_ignores_aligned_mid_tray_and_preserves_tablet(self):
+        import tray
+        p = Mock(far=True)
+        p.b.t = 0
+        good = Image.new('RGB', (1400,920), (49,189,230))
+        mid = good.copy()
+        ImageDraw.Draw(mid).polygon([(9,839),(20,829),(20,849)], fill='white')
+        self.assertTrue(tray.more_left(p, mid))
+        self.assertFalse(tray.more_left(p, good))
+        p.tray.side_effect = [mid,good,good]
+        with patch.object(tray.time, 'sleep'), patch.object(tray,'cells',return_value=[tray.FIRST]):
+            self.assertIs(tray.home(p),good)
+        self.assertEqual(p.touch.call_count,2)
+        self.assertIn('w 34',p.touch.call_args.args[0])
+        p.far=False
+        self.assertFalse(tray.more_left(p,mid))
+        tray.fling(p)
+        self.assertIn('w 8',p.touch.call_args.args[0])
+
+    def test_phone_home_rejects_persistent_left_arrow_and_checks_inset(self):
+        import tray
+        p=Mock(far=True)
+        p.b.t=108
+        blink=Image.new('RGB',(11,11),'black')
+        ImageDraw.Draw(blink).rectangle((0,0,6,10),fill='white')
+        p.b.piece.return_value=blink
+        p.tray.return_value=p.half.return_value=Image.new('RGB',(1400,920))
+        with patch.object(tray.time,'sleep'), self.assertRaisesRegex(pad.Unsafe,'左箭头'):
+            tray.home(p)
+        self.assertEqual(p.touch.call_count,8)
+
+    def test_lower_wall_stock_fails_closed_before_dragging_from_wrong_page(self):
+        import tray
+        for recover in (True, False):
+            s=Mock(leg=1)
+            s.p.far=True
+            s.p.hit.return_value=False
+            s.p.b.trace={}
+            s.know_walls.side_effect=lambda c:c
+            misread=[(tray.FIRST,4,'gold_storage',3)]
+            partial=[(tray.FIRST,1,'wall19',130)]
+            wall=[(tray.FIRST,1,'wall19',157)]
+            s.still.side_effect=[misread,partial,wall] if recover else [misread]*12
+            with patch.object(tray,'more_left',return_value=False), patch.object(tray.time,'sleep'):
+                if recover:
+                    stock=quick.Quick.wall_stock(s,False,157)
+                    self.assertEqual(stock['wall19'][1],157)
+                    self.assertEqual(s.p.b.trace['下半区仓库复核']['回滑重试'],2)
+                else:
+                    with self.assertRaisesRegex(pad.Unsafe,'城墙数量'):
+                        quick.Quick.wall_stock(s,False,157)
+            s.p.many.assert_not_called()
+
+    def test_shrine_can_follow_castle_only_on_unique_match(self):
+        import tray
+        t = object.__new__(tray.Tray)
+        t.lone = {'guardian_shrine': 0}
+        t.names = ['guardian_shrine','clan_castle','wizard_tower']
+        t.order = [0,1,2]
+        for scores, accepted in (([[11,45,49]],True), ([[11,45,49]]*2,False),
+                                 ([[14,19,45]],False), ([[20,44,45]],False)):
+            rows = [[51,2,49], *scores, [37,40,2]]
+            t.compare = Mock(side_effect=rows)
+            with patch.object(tray,'cells',return_value=list(range(len(rows)))), patch.object(tray,'icon'):
+                names = [x[2] for x in t.read(None)]
+            self.assertEqual(names[0], 'clan_castle')
+            self.assertEqual(names[-1], 'wizard_tower')
+            self.assertEqual(names.count('guardian_shrine'), int(accepted))
 
 
 class Pan(unittest.TestCase):

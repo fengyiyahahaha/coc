@@ -31,6 +31,21 @@ def cells_of(chain):
     for d, n in L: out += [(out[-1][0] + d[0]*k, out[-1][1] + d[1]*k) for k in range(1, n+1)]
     return out
 
+def phone_wall_plan(camera, chains, small, lower):
+    # A misplaced first block also shifts every wall pulled from its arrows.
+    # Use the measured grid, not a screen model or a resolution whitelist.
+    origin, _, half = camera.trace['中心与半格宽']
+    drift, offset = camera.cx - origin, camera.cx - camera.w / 2
+    separate = abs(drift) >= half * .5 or abs(offset) >= half * 2
+    camera.trace.setdefault('城墙路径', []).append({
+        '区域': '下' if lower else '上', '横移': round(float(drift), 2),
+        '偏心': round(float(offset), 2), '原计划连线': len(chains),
+        '转逐格': len(chains) if separate else 0})
+    if not separate or not chains:
+        return chains, small
+    cells = small + [cell for line in chains for cell in cells_of(line)]
+    return [], sorted(cells, key=sum, reverse=bool(lower))
+
 class Restart(Shifted):
     pass
 class Again(Shifted):
@@ -79,15 +94,20 @@ class Quick(Builder):
         if p.far:
             p.editor_phase = "手机底栏校准"
             previous = None
-            for _ in range(6):
+            for attempt in range(10):
                 p.check()
-                measured = p.b.stock() if p.state_of(im) == "open" and P.is_empty(im) else None
+                ready = p.state_of(im) == "open" and P.is_empty(im)
+                measured = p.b.stock() if ready and not tray.more_left(p, im) else None
                 if measured and previous and max(abs(a-b) for a, b in zip(measured, previous)) <= 2:
                     p.b.t, p.b.d = measured
                     p.b.bounds()
                     p.editor_phase = ""
                     print("  已核对建筑底栏", p.b.metrics(), flush=True)
                     break
+                if ready and not measured and attempt in (2, 5, 7):
+                    print('  清空后底栏未定位，重新回到首格', flush=True)
+                    tray.fling(p, allow=('open',))
+                    time.sleep(.4)
                 previous = measured
                 im = p.half()
             else:
@@ -136,7 +156,11 @@ class Quick(Builder):
         if not s.p.far: s.p.tell('场景小，分段摆')
         s.G = view.whole(*got)
     def save_cam(s):
-        s.base = view.now['im']; s.base.save(RUN + '/base.png'); s.base.save(RUN + '/ref.png'); json.dump({'o': view.now['o'], 'a': view.now['a'], 'ok': True}, open(RUN + '/cam.json', 'w'))
+        s.base = view.now['im']
+        s.base.save(RUN + '/base.png')
+        s.base.save(RUN + '/ref.png')
+        with open(RUN + '/cam.json', 'w') as f:
+            json.dump({'o': view.now['o'], 'a': view.now['a'], 'ok': True}, f)
     def still(s, limit=1.5, was=None, expect=None):
         t = time.time(); last = None
         while True:
@@ -188,11 +212,22 @@ class Quick(Builder):
                 except pad.Touched: s.recover()
             else: raise pad.Stopped('一直有人碰屏幕')
             if s.p.far: s.p.b.trace['阶段'] = name + '城墙'
-            s.p.tell(f'{name}：摆城墙，{len(w) + len(single)} 块'); chains, small = plan(w); s.quick_walls(w + single, (chains, small + single))
+            s.p.tell(f'{name}：摆城墙，{len(w) + len(single)} 块')
+            if k and s.lower_walls:
+                # Never include a held preview in a chain or in its fallback.
+                w = [c for c in w if c not in s.lower_walls]
+                single = [c for c in single if c not in s.lower_walls]
+                # Place the back row first. A front wall hides the lower rim
+                # used to verify either adjacent tile in the held preview.
+                for cell in sorted(s.lower_walls, key=sum):
+                    s.preview_wall(cell)
+            chains, small = plan(w)
+            s.quick_walls(w + single, (chains, small + single))
             if s.p.far: s.p.b.trace['阶段'] = name + '建筑'
             s.p.tell(f'{name}：摆建筑，{len(b)} 座'); s.quick_buildings(b)
     def halves(s, B, W):
         s.lower_preview = None
+        s.lower_walls = {}
         out = ([], [], []), ([], [], []); row = abs(s.px(1, 0)[1] - s.px(0, 0)[1])
         for b in B:
             n = building_size(b['type'])
@@ -220,32 +255,53 @@ class Quick(Builder):
         for x, y, n in targets:
             release = drop(s.G, 0, n, x, y)[1][-1]
             if camera.drop_range([release]) is None:
-                if P.bottom_tip(n, x, y):
+                is_wall = n == 1 and (x, y) in chains + singles
+                if P.bottom_tip(n, x, y) or is_wall and P.corner_wall(x, y):
                     # Never put this target in an unchecked batch. Even a fully
                     # obscured corner must not cancel the other 450 placements.
-                    s.lower_preview = (x, y)
-                    trace = camera.trace['下尖角单独预览'] = {
+                    trace = {
                         '目标': [int(x), int(y), int(n)],
                         '原松手纵坐标': round(float((release[1]-camera.floor)*camera.m), 2),
                         '避让区上沿': round(float(camera.tip_box()[1]), 2)}
+                    if is_wall:
+                        s.lower_walls[x, y] = trace
+                        camera.trace.setdefault('下尖角城墙', []).append(trace)
+                    else:
+                        s.lower_preview = (x, y)
+                    if P.bottom_tip(n, x, y):
+                        camera.trace['下尖角单独预览'] = trace
                     candidate = P.tip_target(camera, s.px, n, x, y)
                     if candidate is None:
                         candidate = P.tip_target(camera, s.px, n, x, y, hint_top=camera.tip_text_top())
                     if candidate is not None:
                         trace['计划松手纵坐标'] = round(float((candidate[0][1]-camera.floor)*camera.m), 2)
+                    elif n == 1:
+                        camera.trace['下半图受阻目标'] = [int(x), int(y), int(n)]
+                        raise view.Lost(f'下半图 ({x},{y}) 的城墙落点被遮挡，未确认安全预览位置')
                     else:
                         trace['预检'] = '暂不可达，取件前复核'
                     continue
                 camera.trace['下半图受阻目标'] = [int(x), int(y), int(n)]
                 raise view.Lost(f'下半图 ({x},{y}) 的 {n}×{n} 落点被遮挡，尚未摆放，请缩小地图后重试')
         camera.trace['下半图落点已核对'] = len(targets)
-    def wall_stock(s, must=True):
-        for _ in range(12):
+    def wall_stock(s, must=True, expected=None):
+        for attempt in range(12):
             if s.p.hit(): s.recover()
             c = s.know_walls(s.still())
-            if c and abs(c[0][0] - tray.FIRST) < 0.8 and not s.p.hit() and (c[0][2].startswith('wall') or (not must and c[0][2] != '?')): return {n: [2*x, q or 1] for x, k, n, q in c if n.startswith('wall')}
+            if (c and abs(c[0][0] - tray.FIRST) < 0.8 and not s.p.hit()
+                    and not tray.more_left(s.p, s.view)
+                    and (c[0][2].startswith('wall') or (not must and c[0][2] != '?'))):
+                stock = {n: [2*x, q or 1] for x, k, n, q in c if n.startswith('wall')}
+                if expected is None or sum(v[1] for v in stock.values()) == expected:
+                    if expected is not None:
+                        s.p.b.trace['下半区仓库复核'] = {'城墙': expected, '回滑重试': attempt}
+                    return stock
+            if expected is not None:
+                print('  下半区应有城墙', expected, '底栏首格', c[0][2:] if c else None, '重新回滑', flush=True)
             try: tray.fling(s.p); time.sleep(0.4)
             except pad.Touched: pass
+        if expected is not None or s.p.far:
+            raise pad.Unsafe('仓库首格或城墙数量未核实，请核对底栏，未完成勿保存')
         if s.leg: return {}
         raise P.Miss('建筑栏翻不回开头，或者第一格的图标不认识（换号、升级后跑一次 learn.py --save）')
     PANEL = (990, 1235, 1810, 1520)
@@ -261,10 +317,25 @@ class Quick(Builder):
             if keep: out.append((a, keep))
         return out, small
     def quick_walls(s, W, road):
-        chains, small = s.reachable(road); stock = s.wall_stock(not s.leg)
-        if not s.leg: s.wall_have = sum(v[1] for v in stock.values()); s.sent_chains = []; json.dump({n: v[1] for n, v in stock.items()}, open(RUN + '/have.json', 'w'))
+        chains, small = s.reachable(road)
+        expected = None
+        if s.p.far and s.leg:
+            trace = s.p.b.trace
+            upper = trace.get('分区城墙', [])
+            if upper:
+                expected = upper[0]['剩余'] - sum(t.get('城墙库存减少', 0) for t in s.lower_walls.values())
+        stock = s.wall_stock(not s.leg, expected)
+        before = sum(v[1] for v in stock.values())
+        if not s.leg:
+            s.wall_have = before
+            s.sent_chains = []
+            with open(RUN + '/have.json', 'w') as f:
+                json.dump({n: v[1] for n, v in stock.items()}, f)
         s.walls_out = False
         if not stock: s.lap('城墙用完了'); return small + [c for ch in chains for c in cells_of(ch)]
+        if s.p.far:
+            s.p.b.ensure()
+            chains, small = phone_wall_plan(s.p.b, chains, small, s.leg)
         s.W = sorted(stock, key=lambda n: -stock[n][1]); big = s.W[0]
         used = 0; batches = [[]]
         for a, L in chains:
@@ -287,6 +358,18 @@ class Quick(Builder):
                 if big not in stock: small += [c for q in batches[i+1:] for ch in q for c in cells_of(ch)]; break
                 continue
             if far: raise Again('有一笔没抓住箭头，把地图拖走了，后面的都偏了')
+            if s.p.far and got != want:
+                # A transient unreadable count is common during a card animation.
+                # Never let an unverified line run into another line or a building.
+                actual = s.wall_stock(False)
+                wanted = {k: v[1] for k, v in stock.items()}
+                wanted[big] = want
+                seen = {k: v[1] for k, v in actual.items()}
+                if seen != wanted:
+                    s.p.b.trace['连墙差额'] = {'批次': i+1, '应剩': wanted, '实剩': seen}
+                    raise pad.Unsafe(f'连摆第 {i+1} 批城墙库存不符，已暂停，请核对墙线，未完成勿保存')
+                stock = actual
+                got = want
             if i == 0 and got is not None and abs(got - want) > 2: raise (Again if s.leg else Shifted)(f'第一批外圈城墙：该剩 {want} 块，实际 {got} 块')
             stock[big][1] = got if got is not None and abs(got - want) < 40 else want
         s.walls_out = False; count = 0
@@ -298,7 +381,53 @@ class Quick(Builder):
             try: s.p.many([drop(s.G, stock[n][0], 1, *c) for n, c in who], '单放城墙')
             except pad.Touched as e: small = [c for _, c in who[e.done:]] + left; s.recover(); stock = s.wall_stock(False); continue
             count = len(who); s.walls_out = len(who) == sum(v[1] for v in stock.values()); small = left; break
-        s.lap(f'城墙 {len(chains)} 笔加 {count} 块单放'); return small
+        s.lap(f'城墙 {len(chains)} 笔加 {count} 块单放')
+        if s.p.far:
+            s.check_phone_walls(W, before)
+        return small
+
+    def check_phone_walls(s, cells, before):
+        # Check each half while roofs cannot conceal a missed wall. Work only
+        # from measured inventory and target cells that still look like grass.
+        import resume_stock
+        expected = max(0, before-len(cells))
+        stock = s.wall_stock(False)
+        left = sum(q for _, q in stock.values())
+        log = {'目标': len(cells), '原库存': before, '初次剩余': left, '应剩': expected, '复摆': []}
+        s.p.b.trace.setdefault('分区城墙', []).append(log)
+        if left > expected:
+            s.p.tell(f'复查本区缺少的 {left-expected} 格墙')
+            P.deselect(s.p)
+            tried = set()
+            for _ in range(3):
+                s.p.check()
+                s.p.b.ensure()
+                frame = s.p.half()
+                clear = audit.untouched(frame, s.base, s.G, s.Gb, stock=True, resumed=True)[0]
+                holes = [c for c in cells if c not in tried and clear[c] and resume_stock.visible(s, c)]
+                print('  本区墙需复查', left-expected, '可见空格', holes[:20], flush=True)
+                for tx, ty in holes:
+                    if not stock or left <= expected:
+                        break
+                    tried.add((tx, ty))
+                    name = max(stock, key=lambda k: stock[k][1])
+                    x, q = stock[name]
+                    result = s._put_stock(name, 1, tx, ty, s.card_source(x/2, name, q))
+                    P.deselect(s.p)
+                    stock = s.wall_stock(False)
+                    now = sum(v[1] for v in stock.values())
+                    log['复摆'].append([tx, ty, result, left-now])
+                    if left-now != int(result == 'ok'):
+                        raise pad.Unsafe('复摆城墙后的实际库存与预览不符，请核对这一格')
+                    left = now
+                if left <= expected:
+                    break
+                s.p.turn(s.leg)
+        log['剩余'] = left
+        s.walls_out = not left
+        print('  分区城墙', log, flush=True)
+        if left != expected:
+            raise pad.Unsafe(f'本区城墙库存应剩 {expected}，实际 {left}。未开始摆本区建筑，请核对墙线，未完成勿保存')
     @staticmethod
     def walk(a, L):
         for d, k in L: yield a, d, k; a = (a[0] + d[0]*k, a[1] + d[1]*k)
@@ -326,17 +455,51 @@ class Quick(Builder):
         while n < len(c) and c[n][1] >= 0 and c[n][2] not in ('?', '其他') and not todo.get(c[n][2]): n += 1
         n -= 1
         kinds = sum(map(bool, todo.values())); rounds = lambda see: -(-kinds // see); return min(n, 7) if 0 < n < len(c) - 1 and rounds(len(c) - 1 - n) - rounds(len(c) - 1) >= 2 else 0
-    def preview_tip(s, target, card):
-        x, k, name, q = card
-        s.first.setdefault(k, (name, q or 1))
+    def preview_wall(s, cell):
+        stock = s.wall_stock(False)
+        if not stock:
+            raise pad.Unsafe('下尖角预览前未找到城墙，请核对仓库')
+        tx, ty = cell
+        trace = s.lower_walls[cell]
+        for name in sorted(stock, key=lambda key: -stock[key][1])[:2]:
+            x, q = stock[name]
+            ok = s.preview_tip(dict(tx=tx, ty=ty), (x/2, None, name, q))
+            P.deselect(s.p)
+            after = s.wall_stock(False)
+            wanted = {k: v[1] for k, v in stock.items()}
+            if ok:
+                wanted[name] -= 1
+                if not wanted[name]:
+                    del wanted[name]
+            trace['城墙库存减少'] = sum(v[1] for v in stock.values()) - sum(v[1] for v in after.values())
+            if wanted != {k: v[1] for k, v in after.items()}:
+                raise pad.Unsafe('下尖角城墙预览和库存不符，请核对这格墙')
+            if ok:
+                return
+            # Another level may expose a wider green rim. Only retry a returned
+            # item when the entire wall inventory is unchanged.
+            if trace.get('结果') != '没看准' or not trace.get('已发撤回') or len(stock)<2 or '首次预览' in trace:
+                break
+            trace['首次预览'] = {k: trace.pop(k) for k in ('建筑','预览','结果','已发撤回')}
+            stock = after
+        s.trouble.append(f'下尖角城墙 ({tx},{ty}) 未确认，需手动核对')
+    def card_source(s, x, name, q):
         def source(im):
             for u, _, kind, _ in s.t.read(im):
                 if kind == name and abs(u-x) < 3 and (s.num.read(im, u) or 1) == (q or 1):
                     return 2*u
             return None
-        trace = s.p.b.trace['下尖角单独预览']
+        return source
+
+    def preview_tip(s, target, card):
+        x, k, name, q = card
+        wall = name.startswith('wall')
+        if not wall:
+            s.first.setdefault(k, (name, q or 1))
+        source = s.card_source(x, name, q)
+        trace = s.lower_walls[target['tx'], target['ty']] if wall else s.p.b.trace['下尖角单独预览']
         trace['建筑'] = name
-        result = s._put_stock(name, building_size(name), target['tx'], target['ty'], source, tip=trace)
+        result = s._put_stock(name, 1 if wall else building_size(name), target['tx'], target['ty'], source, tip=trace)
         trace['结果'] = result
         return result == 'ok'
     def quick_buildings(s, B):
@@ -413,7 +576,9 @@ class Quick(Builder):
                 if quiet > 12: break
             if lap or not s.last_leg: break
             s.know_odd(whole and not getattr(s.p, 'disturbed', 0))
-            if sum(len(todo[n]) for n in {*s.new_look}) <= 2: break
+            # The phone path ends with a warehouse check. There is no later
+            # single-building pass to pick up the last one or two learned icons.
+            if sum(len(todo[n]) for n in set(s.new_look)) <= (0 if s.p.far else 2): break
             try: tray.home(s.p)
             except pad.Touched: pass
             spare = {}; was = expect = None; quiet = 0; who = []; whole = False; s.at_start = True

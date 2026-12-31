@@ -4,24 +4,30 @@ from PIL import Image
 from split import A, LOW, NEED, TOP
 
 
-def diamond(im):
-    """Fit the four diagonals of an empty field. The two tips need not be visible."""
+def _outline(im):
     scale = im.width / 700
     height = round(im.height / scale)
     r, g, b = np.asarray(im.resize((700, height), Image.BILINEAR), dtype=np.int16).transpose(2, 0, 1)
     grass = (g > 118) & (r > g) & (r - g < 51) & (g - b > 35) & (b > 40)
-    if grass[round(.33*height):round(.59*height), 272:428].mean() < .92:
-        return None
     # A contiguous strip keeps embers and isolated UI pixels out of the contour.
     count = np.cumsum(np.pad(grass, ((0, 0), (1, 0))), axis=1)
     runs = count[:, 10:] - count[:, :-10] >= 9
     left = runs.argmax(axis=1)
     right = 700 - runs[:, ::-1].argmax(axis=1)
     y = np.arange(height) + .5
+    return grass, y, left, right, runs.any(axis=1)
+
+
+def diamond(im):
+    """Fit the four diagonals of an empty field. The two tips need not be visible."""
+    grass, y, left, right, valid = _outline(im)
+    height, scale = len(y), im.width / 700
+    if grass[round(.33*height):round(.59*height), 272:428].mean() < .92:
+        return None
 
     def intercept(edge, sign, upper):
         idx = (y >= (.15 if upper else .48)*height) & (y <= (.47 if upper else .73)*height)
-        values = (edge + sign*y/.75)[idx & runs.any(axis=1)]
+        values = (edge + sign*y/.75)[idx & valid]
         if len(values) < 14:
             return None
         values.sort()
@@ -40,6 +46,53 @@ def diamond(im):
     if not (290 < cx < 410 and .29*height < cy < .62*height and 4.3 < pitch < 7.7):
         return None
     return cx*scale, cy*scale, pitch*scale
+
+
+def end_view(im):
+    """Use two converging edges only to pan an empty field, never as a placement grid."""
+    grass, y, left, right, valid = _outline(im)
+    h, scale = len(y), im.width / 700
+    mid = (left + right) / 2
+    ok = (valid & (y > .155*h) & (y < .705*h) & (right-left > 100)
+          & (abs(mid-350) < 55) & (grass[:, 314:386].mean(1) > .92))
+    if ok.sum() < .27*h:
+        return None
+    cx = np.median(mid[ok])
+    for sign in (1, -1):
+        tips = y + sign*.375*(right-left)
+        tip = np.median(tips[ok])
+        same = ok & (abs(mid-cx) < 5) & (abs(tips-tip) < 4)
+        if same.sum() < .25*h or np.ptp(y[same]) < .26*h:
+            continue
+        if (.58*h < tip < .91*h if sign == 1 else -.08*h < tip < .30*h):
+            return float(cx*scale), float(tip*scale), sign
+
+
+def centre_empty(p, half):
+    import time, view
+    s = p.b
+    if diamond(s.eye) is not None:
+        return half
+    guess = end_view(s.eye)
+    if guess is None:
+        return half
+    phase(s, '移回空地图中心')
+    half = p.half()
+    again = end_view(s.eye)
+    if (not again or guess[2] != again[2]
+            or max(abs(a-b) for a, b in zip(guess, again)) > .01*s.h):
+        raise view.Lost('空地边界还在移动')
+    cx, tip, sign = again
+    # A deliberately generous field for choosing the pan lane. Reacquire all
+    # four edges, tile fit and eight boundary probes after moving the camera.
+    pitch = s.w * .0092
+    cy = tip - sign*33*pitch
+    move = sign*min(.28*s.h, abs(s.mid()-cy))
+    s.trace['空地回中'] = [round(v, 2) for v in (cx, tip, move)]
+    p.middle(s.back(cx, cy-33*pitch), pitch/s.m, move/s.m)
+    time.sleep(.55)
+    p.check()
+    return p.half()
 
 
 def grid(s, half):
@@ -65,6 +118,7 @@ def locate(p, cellx, template=None):
     import edges, feel, view
     s = p.b
     phase(s, '定位地图中心')
+    system_areas(s)
     if not cellx:
         raise view.Lost('底栏没有可用于校准的三格建筑')
     if template:
@@ -73,7 +127,7 @@ def locate(p, cellx, template=None):
         G = view.grid(half, corners=False)
         last = (*map(float, G.tile_to_pixel(0, 0)), float(view.now['a']))
     else:
-        first = grid(s, p.half())
+        first = grid(s, centre_empty(p, p.half()))
         half = p.half()
         last = grid(s, half)
         if any(abs(a-b) > tol for a, b, tol in zip(first, last, (4, 5, .12))):
@@ -253,7 +307,21 @@ def scan_windows(s):
                     ('期望偏移', dest), ('实测偏移', s.off),
                     ('尖角净空像素', edge-tip), ('最小净空像素', guard))}
                 if tip > edge - guard:
-                    raise s.lost('已滑到下沿，地图尖角仍靠近底栏，请调整缩放后重试')
+                    # The vertex is the border of the board, not a release point.
+                    # Check the actual printed line without moving any gesture
+                    # boundary. The normal coverage and drop checks still follow.
+                    hint = s.tip_text_top()
+                    last = tip - .75*A*s.m
+                    if (hint is None or tip > s.band[1] or last > edge-guard
+                            or tip > min(hint, s.hand[1], s.tray_top()-14)-guard
+                            or not s.free(s.cx, tip, guard, boxes=s.screens(hint))
+                            or not s.free(s.cx, last, guard)):
+                        raise s.lost('已滑到下沿，地图尖角仍靠近底栏，请调整缩放后重试')
+                    s.trace['下沿实测'].update({
+                        '实测文字保护线': round(float(hint), 2),
+                        '实测文字净空': round(float(hint-tip), 2),
+                        '末格中心净空': round(float(edge-last), 2)})
+                    print(f'  复核下沿，尖角距文字 {hint-tip:.1f} 像素，末格净空 {edge-last:.1f} 像素', flush=True)
                 # A hard stop isn't friction. Do not overcompensate on the return pan.
                 s.eaten = 0.
                 print(f'  到达地图下沿，按实测位置核对，尖角净空 {edge-tip:.1f} 像素', flush=True)
